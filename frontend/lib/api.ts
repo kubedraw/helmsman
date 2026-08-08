@@ -1,5 +1,6 @@
 import type { Edge } from "@xyflow/react"
 import type { FlowNode } from "@/lib/cluster"
+import { getToken } from "@/lib/auth"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api"
 
@@ -61,16 +62,25 @@ export function toBackendTopology(nodes: FlowNode[], edges: Edge[]): BackendTopo
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken()
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   })
   if (!res.ok) {
     const text = await res.text().catch(() => "")
-    throw new Error(text || `${res.status} ${res.statusText}`)
+    let message = text || `${res.status} ${res.statusText}`
+    try {
+      const data = JSON.parse(text) as { error?: string }
+      if (data.error) message = data.error
+    } catch {
+      /* plain text body */
+    }
+    throw new Error(message)
   }
   return res.json() as Promise<T>
 }

@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/tooltip"
 import type { ValidationIssue } from "@/lib/cluster"
 import { withAlpha } from "@/lib/catalog"
+import { useAuth } from "@/components/auth-provider"
 import {
   Hexagon,
   Play,
@@ -17,6 +18,7 @@ import {
   AlertTriangle,
   CircleCheck,
   CircleAlert,
+  LogOut,
 } from "lucide-react"
 
 interface TopbarProps {
@@ -30,6 +32,7 @@ interface TopbarProps {
 }
 
 export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear, onLoadTemplate }: TopbarProps) {
+  const { user, logout } = useAuth()
   const errors = issues.filter((i) => i.level === "error")
   const warnings = issues.filter((i) => i.level === "warning")
   const canApply = nodeCount > 0 && errors.length === 0 && !running
@@ -53,7 +56,6 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
         <Stat label="links" value={edgeCount} />
       </div>
 
-      {/* validation summary */}
       <div className="flex items-center gap-2">
         {errors.length > 0 ? (
           <ValidationPill tone="error" icon={CircleAlert} count={errors.length} issues={errors} label="error" />
@@ -70,6 +72,33 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
       </div>
 
       <div className="ml-auto flex items-center gap-2">
+        {user ? (
+          <div className="mr-1 flex items-center gap-2">
+            <div className="hidden max-w-[180px] flex-col items-end leading-tight sm:flex">
+              <span className="truncate text-xs font-medium">{user.email}</span>
+              <span className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+                {user.role}
+              </span>
+            </div>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={logout}
+                    aria-label="Sign out"
+                    className="text-muted-foreground"
+                  >
+                    <LogOut className="size-4" />
+                  </Button>
+                }
+              />
+              <TooltipContent>Sign out</TooltipContent>
+            </Tooltip>
+            <div className="mx-1 hidden h-7 w-px bg-border sm:block" />
+          </div>
+        ) : null}
         <Button variant="ghost" size="sm" onClick={onLoadTemplate} className="gap-1.5">
           <LayoutTemplate className="size-4" />
           HA Template
