@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react"
 import {
+  AUTH_CLEARED_EVENT,
   clearToken,
   getToken,
   loginRequest,
@@ -34,6 +35,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
+    const onCleared = () => setUser(null)
+    window.addEventListener(AUTH_CLEARED_EVENT, onCleared)
     const token = getToken()
     if (token) {
       const parsed = userFromToken(token)
@@ -41,6 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       else clearToken()
     }
     setReady(true)
+    return () => window.removeEventListener(AUTH_CLEARED_EVENT, onCleared)
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {
@@ -63,6 +67,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearToken()
     setUser(null)
   }, [])
+
+  useEffect(() => {
+    if (!user) return
+    const expire = () => {
+      if (Date.now() >= user.expiresAt) logout()
+    }
+    const timer = window.setTimeout(expire, Math.min(Math.max(0, user.expiresAt - Date.now()), 2 ** 31 - 1))
+    window.addEventListener("focus", expire)
+    document.addEventListener("visibilitychange", expire)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("focus", expire)
+      document.removeEventListener("visibilitychange", expire)
+    }
+  }, [user, logout])
 
   const value = useMemo(
     () => ({ user, ready, login, register, logout }),

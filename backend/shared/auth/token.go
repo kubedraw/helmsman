@@ -1,0 +1,81 @@
+package auth
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+)
+
+const (
+	RoleViewer = "viewer"
+	RoleEditor = "editor"
+	RoleAdmin  = "admin"
+)
+
+type Claims struct {
+	UserID string `json:"user_id"`
+	Email  string `json:"email"`
+	Role   string `json:"role"`
+	jwt.RegisteredClaims
+}
+
+func ValidRole(role string) bool {
+	return role == RoleViewer || role == RoleEditor || role == RoleAdmin
+}
+
+func ValidateSecret(secret string) error {
+	if len(strings.TrimSpace(secret)) < 32 {
+		return fmt.Errorf("JWT_SECRET must contain at least 32 bytes; generate a random secret")
+	}
+	return nil
+}
+
+func IssueToken(secret, issuer, audience, userID, email, role string, expiry time.Duration) (string, error) {
+	if err := ValidateSecret(secret); err != nil {
+		return "", err
+	}
+	if issuer == "" || audience == "" || expiry <= 0 {
+		return "", fmt.Errorf("invalid token configuration")
+	}
+	id, err := uuid.Parse(userID)
+	if err != nil || id == uuid.Nil || !ValidRole(role) || email == "" {
+		return "", fmt.Errorf("invalid user claims")
+	}
+	now := time.Now()
+	claims := Claims{
+		UserID: userID, Email: email, Role: role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer: issuer, Subject: userID, Audience: jwt.ClaimStrings{audience},
+			ExpiresAt: jwt.NewNumericDate(now.Add(expiry)), IssuedAt: jwt.NewNumericDate(now),
+			NotBefore: jwt.NewNumericDate(now),
+		},
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
+}
+
+func ParseToken(raw, secret, issuer, audience string) (*Claims, error) {
+	if err := ValidateSecret(secret); err != nil {
+		return nil, err
+	}
+	if issuer == "" || audience == "" {
+		return nil, fmt.Errorf("invalid token configuration")
+	}
+	claims := &Claims{}
+	token, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (interface{}, error) {
+		return []byte(secret), nil
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(),
+		jwt.WithIssuer(issuer), jwt.WithAudience(audience), jwt.WithIssuedAt())
+	if err != nil || !token.Valid {
+		return nil, fmt.Errorf("invalid or expired token")
+	}
+	id, err := uuid.Parse(claims.UserID)
+	if err != nil || id == uuid.Nil || claims.Subject != claims.UserID ||
+		!ValidRole(claims.Role) || claims.Email == "" || claims.IssuedAt == nil ||
+		claims.ExpiresAt == nil || !claims.ExpiresAt.After(claims.IssuedAt.Time) {
+		return nil, fmt.Errorf("invalid token claims")
+	}
+	return claims, nil
+}

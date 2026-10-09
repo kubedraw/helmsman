@@ -3,15 +3,21 @@ package main
 import (
 	"log/slog"
 	"net/http"
+	"os"
 
 	"github.com/kubedraw/helmsman/backend/catalog/handler"
 	"github.com/kubedraw/helmsman/backend/shared/config"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("Invalid configuration", "error", err)
+		os.Exit(1)
+	}
 	log := logger.New(cfg.Env)
 
 	log.Info("Starting catalog service",
@@ -20,6 +26,19 @@ func main() {
 		slog.String("env", cfg.Env),
 	)
 
+	mux := newRouter(cfg)
+
+	httpHandler := middleware.Stack(cfg, log, mux)
+
+	addr := ":8085"
+	log.Info("Server starting", "address", addr)
+
+	if err := httpx.NewServer(addr, httpHandler).ListenAndServe(); err != nil {
+		log.Error("Server failed", "error", err)
+	}
+}
+
+func newRouter(cfg *config.Config) http.Handler {
 	catalogHandler := handler.NewCatalogHandler()
 
 	mux := http.NewServeMux()
@@ -29,16 +48,7 @@ func main() {
 		w.Write([]byte(`{"status":"ok","service":"catalog"}`))
 	})
 
-	mux.HandleFunc("GET /catalog", catalogHandler.GetCatalog)
+	mux.Handle("GET /catalog", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(catalogHandler.GetCatalog)))
 
-	handler := middleware.RequestIDMiddleware()(mux)
-	handler = middleware.LoggerMiddleware(log)(handler)
-	handler = middleware.CORSMiddleware()(handler)
-
-	addr := ":8085"
-	log.Info("Server starting", "address", addr)
-
-	if err := http.ListenAndServe(addr, handler); err != nil {
-		log.Error("Server failed", "error", err)
-	}
+	return mux
 }

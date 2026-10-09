@@ -4,16 +4,17 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/kubedraw/helmsman/backend/storage/repository"
 	"github.com/kubedraw/helmsman/backend/shared/errors"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
+	"github.com/kubedraw/helmsman/backend/storage/repository"
 )
 
-type ProjectHandler struct {
-	repo repository.ProjectRepository
-}
+type ProjectHandler struct{ repo repository.ProjectRepository }
 
 func NewProjectHandler(repo repository.ProjectRepository) *ProjectHandler {
 	return &ProjectHandler{repo: repo}
@@ -31,162 +32,103 @@ func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errors.NewUnauthorized("unauthorized"))
 		return
 	}
-
 	var req CreateProjectRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		slog.Error("Failed to decode request body", "error", err)
-		writeError(w, errors.NewBadRequest("invalid request body"))
+	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-
-	if req.Name == "" {
-		writeError(w, errors.NewBadRequest("name is required"))
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || utf8.RuneCountInString(req.Name) > 255 {
+		writeError(w, errors.NewBadRequest("name must contain 1 to 255 characters"))
 		return
 	}
-
-	project := &repository.Project{
-		ID:          uuid.New().String(),
-		Name:        req.Name,
-		Description: req.Description,
-		UserID:      userID,
-		Topology:    req.Topology,
-		Status:      "draft",
-	}
-
+	project := &repository.Project{ID: uuid.New().String(), Name: req.Name, Description: req.Description, UserID: userID, Topology: req.Topology, Status: "draft"}
 	if err := h.repo.Create(project); err != nil {
 		slog.Error("Failed to create project", "error", err)
 		writeError(w, errors.NewInternal(err))
 		return
 	}
-
 	writeJSON(w, http.StatusCreated, project)
 }
-
 func (h *ProjectHandler) List(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.GetUserID(r.Context())
 	if !ok {
 		writeError(w, errors.NewUnauthorized("unauthorized"))
 		return
 	}
-
 	projects, err := h.repo.List(userID)
 	if err != nil {
-		slog.Error("Failed to list projects", "error", err)
 		writeError(w, errors.NewInternal(err))
 		return
 	}
-
 	writeJSON(w, http.StatusOK, projects)
 }
 
-func (h *ProjectHandler) GetByID(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if id == "" {
-		writeError(w, errors.NewBadRequest("id is required"))
-		return
-	}
-
-	project, err := h.repo.GetByID(id)
-	if err != nil {
-		slog.Error("Failed to get project", "error", err)
-		writeError(w, errors.NewInternal(err))
-		return
-	}
-	if project == nil {
-		writeError(w, errors.NewNotFound("project", id))
-		return
-	}
-
-	writeJSON(w, http.StatusOK, project)
-}
-
-func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
+// Foreign and missing projects share the same response to avoid leaking existence.
+func (h *ProjectHandler) ownedProject(w http.ResponseWriter, r *http.Request) (*repository.Project, bool) {
 	userID, ok := middleware.GetUserID(r.Context())
 	if !ok {
 		writeError(w, errors.NewUnauthorized("unauthorized"))
-		return
+		return nil, false
 	}
-
 	id := r.PathValue("id")
-	if id == "" {
-		writeError(w, errors.NewBadRequest("id is required"))
-		return
+	if _, err := uuid.Parse(id); err != nil {
+		writeError(w, errors.NewBadRequest("invalid project id"))
+		return nil, false
 	}
-
-	existing, err := h.repo.GetByID(id)
+	project, err := h.repo.GetByID(id, userID)
 	if err != nil {
-		slog.Error("Failed to get project", "error", err)
 		writeError(w, errors.NewInternal(err))
-		return
+		return nil, false
 	}
-	if existing == nil {
+	if project == nil || project.UserID != userID {
 		writeError(w, errors.NewNotFound("project", id))
+		return nil, false
+	}
+	return project, true
+}
+func (h *ProjectHandler) GetByID(w http.ResponseWriter, r *http.Request) {
+	project, ok := h.ownedProject(w, r)
+	if ok {
+		writeJSON(w, http.StatusOK, project)
+	}
+}
+func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
+	project, ok := h.ownedProject(w, r)
+	if !ok {
 		return
 	}
-	if existing.UserID != userID {
-		writeError(w, errors.NewUnauthorized("you are not the owner of this project"))
-		return
-	}
-
 	var req CreateProjectRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		slog.Error("Failed to decode request body", "error", err)
-		writeError(w, errors.NewBadRequest("invalid request body"))
+	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-
 	if req.Name != "" {
-		existing.Name = req.Name
+		req.Name = strings.TrimSpace(req.Name)
+		if req.Name == "" || utf8.RuneCountInString(req.Name) > 255 {
+			writeError(w, errors.NewBadRequest("name must contain 1 to 255 characters"))
+			return
+		}
+		project.Name = req.Name
 	}
 	if req.Description != "" {
-		existing.Description = req.Description
+		project.Description = req.Description
 	}
 	if req.Topology != nil {
-		existing.Topology = req.Topology
+		project.Topology = req.Topology
 	}
-
-	if err := h.repo.Update(existing); err != nil {
-		slog.Error("Failed to update project", "error", err)
+	if err := h.repo.Update(project); err != nil {
 		writeError(w, errors.NewInternal(err))
 		return
 	}
-
-	writeJSON(w, http.StatusOK, existing)
+	writeJSON(w, http.StatusOK, project)
 }
-
 func (h *ProjectHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middleware.GetUserID(r.Context())
+	project, ok := h.ownedProject(w, r)
 	if !ok {
-		writeError(w, errors.NewUnauthorized("unauthorized"))
 		return
 	}
-
-	id := r.PathValue("id")
-	if id == "" {
-		writeError(w, errors.NewBadRequest("id is required"))
-		return
-	}
-
-	existing, err := h.repo.GetByID(id)
-	if err != nil {
-		slog.Error("Failed to get project", "error", err)
+	if err := h.repo.Delete(project.ID, project.UserID); err != nil {
 		writeError(w, errors.NewInternal(err))
 		return
 	}
-	if existing == nil {
-		writeError(w, errors.NewNotFound("project", id))
-		return
-	}
-	if existing.UserID != userID {
-		writeError(w, errors.NewUnauthorized("you are not the owner of this project"))
-		return
-	}
-
-	if err := h.repo.Delete(id); err != nil {
-		slog.Error("Failed to delete project", "error", err)
-		writeError(w, errors.NewInternal(err))
-		return
-	}
-
 	w.WriteHeader(http.StatusNoContent)
 }

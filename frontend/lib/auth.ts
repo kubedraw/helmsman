@@ -1,11 +1,13 @@
 const TOKEN_KEY = "helmsman_token"
+export const AUTH_CLEARED_EVENT = "helmsman:auth-cleared"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api"
 
 export interface AuthUser {
   id: string
   email: string
-  role: string
+  role: "viewer" | "editor" | "admin"
+  expiresAt: number
 }
 
 export interface LoginResult {
@@ -38,27 +40,43 @@ export function setToken(token: string) {
 }
 
 export function clearToken() {
+  if (typeof window === "undefined") return
   localStorage.removeItem(TOKEN_KEY)
+  window.dispatchEvent(new Event(AUTH_CLEARED_EVENT))
 }
 
-/** Decode JWT payload without verifying signature (gateway verifies). */
+/** Decode UI identity only; every backend service verifies the token signature. */
 export function userFromToken(token: string): AuthUser | null {
   try {
-    const part = token.split(".")[1]
-    if (!part) return null
-    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/"))
+    const parts = token.split(".")
+    if (parts.length !== 3 || !parts.every(Boolean)) return null
+    const json = new TextDecoder().decode(
+      Uint8Array.from(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)),
+    )
     const claims = JSON.parse(json) as {
-      user_id?: string
-      email?: string
-      role?: string
-      exp?: number
+      user_id?: unknown
+      sub?: unknown
+      email?: unknown
+      role?: unknown
+      exp?: unknown
+      iat?: unknown
     }
-    if (claims.exp && claims.exp * 1000 < Date.now()) return null
-    if (!claims.user_id || !claims.email) return null
+    if (
+      typeof claims.exp !== "number" || !Number.isFinite(claims.exp) ||
+      claims.exp * 1000 <= Date.now() ||
+      typeof claims.iat !== "number" || !Number.isFinite(claims.iat) ||
+      claims.iat * 1000 > Date.now() || claims.exp <= claims.iat ||
+      typeof claims.user_id !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.user_id) ||
+      claims.sub !== claims.user_id ||
+      typeof claims.email !== "string" || !claims.email ||
+      (claims.role !== "viewer" && claims.role !== "editor" && claims.role !== "admin")
+    ) return null
     return {
       id: claims.user_id,
       email: claims.email,
-      role: claims.role ?? "viewer",
+      role: claims.role,
+      expiresAt: claims.exp * 1000,
     }
   } catch {
     return null

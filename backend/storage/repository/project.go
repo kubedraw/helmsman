@@ -19,10 +19,10 @@ type Project struct {
 
 type ProjectRepository interface {
 	Create(project *Project) error
-	GetByID(id string) (*Project, error)
+	GetByID(id, userID string) (*Project, error)
 	List(userID string) ([]Project, error)
 	Update(project *Project) error
-	Delete(id string) error
+	Delete(id, userID string) error
 }
 
 type projectRepository struct {
@@ -62,12 +62,12 @@ func (r *projectRepository) Create(project *Project) error {
 	return err
 }
 
-func (r *projectRepository) GetByID(id string) (*Project, error) {
-	query := `SELECT id, name, description, user_id, topology, status, created_at, updated_at FROM projects WHERE id = $1`
+func (r *projectRepository) GetByID(id, userID string) (*Project, error) {
+	query := `SELECT id, name, description, user_id, topology, status, created_at, updated_at FROM projects WHERE id = $1 AND user_id = $2`
 	var p Project
 	var topology sql.NullString
 
-	err := r.db.QueryRow(query, id).Scan(
+	err := r.db.QueryRow(query, id, userID).Scan(
 		&p.ID,
 		&p.Name,
 		&p.Description,
@@ -92,23 +92,14 @@ func (r *projectRepository) GetByID(id string) (*Project, error) {
 }
 
 func (r *projectRepository) List(userID string) ([]Project, error) {
-	var query string
-	var args []interface{}
-
-	if userID == "all" {
-		query = `SELECT id, name, description, user_id, topology, status, created_at, updated_at FROM projects ORDER BY created_at DESC`
-	} else {
-		query = `SELECT id, name, description, user_id, topology, status, created_at, updated_at FROM projects WHERE user_id = $1 ORDER BY created_at DESC`
-		args = append(args, userID)
-	}
-
-	rows, err := r.db.Query(query, args...)
+	query := `SELECT id, name, description, user_id, topology, status, created_at, updated_at FROM projects WHERE user_id = $1 ORDER BY created_at DESC`
+	rows, err := r.db.Query(query, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var projects []Project
+	projects := make([]Project, 0)
 	for rows.Next() {
 		var p Project
 		var topology sql.NullString
@@ -133,14 +124,14 @@ func (r *projectRepository) List(userID string) ([]Project, error) {
 
 		projects = append(projects, p)
 	}
-	return projects, nil
+	return projects, rows.Err()
 }
 
 func (r *projectRepository) Update(project *Project) error {
 	query := `
 		UPDATE projects
 		SET name = $1, description = $2, topology = $3, status = $4, updated_at = $5
-		WHERE id = $6
+		WHERE id = $6 AND user_id = $7
 	`
 	project.UpdatedAt = time.Now()
 
@@ -158,12 +149,13 @@ func (r *projectRepository) Update(project *Project) error {
 		project.Status,
 		project.UpdatedAt,
 		project.ID,
+		project.UserID,
 	)
 	return err
 }
 
-func (r *projectRepository) Delete(id string) error {
-	query := `DELETE FROM projects WHERE id = $1`
-	_, err := r.db.Exec(query, id)
+func (r *projectRepository) Delete(id, userID string) error {
+	query := `DELETE FROM projects WHERE id = $1 AND user_id = $2`
+	_, err := r.db.Exec(query, id, userID)
 	return err
 }

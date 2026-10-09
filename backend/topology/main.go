@@ -3,15 +3,21 @@ package main
 import (
 	"log/slog"
 	"net/http"
+	"os"
 
 	"github.com/kubedraw/helmsman/backend/shared/config"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/topology/handler"
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("Invalid configuration", "error", err)
+		os.Exit(1)
+	}
 	log := logger.New(cfg.Env)
 
 	log.Info("Starting topology service",
@@ -20,6 +26,19 @@ func main() {
 		slog.String("env", cfg.Env),
 	)
 
+	mux := newRouter(cfg)
+
+	httpHandler := middleware.Stack(cfg, log, mux)
+
+	addr := ":8082"
+	log.Info("Server starting", "address", addr)
+
+	if err := httpx.NewServer(addr, httpHandler).ListenAndServe(); err != nil {
+		log.Error("Server failed", "error", err)
+	}
+}
+
+func newRouter(cfg *config.Config) http.Handler {
 	topologyHandler := handler.NewTopologyHandler()
 
 	mux := http.NewServeMux()
@@ -29,17 +48,8 @@ func main() {
 		w.Write([]byte(`{"status":"ok","service":"topology"}`))
 	})
 
-	mux.HandleFunc("POST /validate", topologyHandler.Validate)
-	mux.HandleFunc("POST /analyze", topologyHandler.Analyze)
+	mux.Handle("POST /validate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(topologyHandler.Validate)))
+	mux.Handle("POST /analyze", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(topologyHandler.Analyze)))
 
-	handler := middleware.RequestIDMiddleware()(mux)
-	handler = middleware.LoggerMiddleware(log)(handler)
-	handler = middleware.CORSMiddleware()(handler)
-
-	addr := ":8082"
-	log.Info("Server starting", "address", addr)
-
-	if err := http.ListenAndServe(addr, handler); err != nil {
-		log.Error("Server failed", "error", err)
-	}
+	return mux
 }

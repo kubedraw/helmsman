@@ -1,13 +1,22 @@
+x-service-environment: &service-environment
+  JWT_SECRET_FILE: /run/secrets/jwt_secret
+  JWT_ISSUER: helmsman-auth
+  JWT_AUDIENCE: helmsman
+  JWT_EXPIRY: 1h
+  HTTP_MAX_BODY_BYTES: "1048576"
+  HTTP_RATE_PER_MINUTE: "120"
+  HTTP_RATE_BURST: "30"
+
 services:
   postgres:
     image: postgres:16-alpine
     container_name: helmsman-postgres
     environment:
       POSTGRES_USER: helmsman
-      POSTGRES_PASSWORD: helmsman
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
       POSTGRES_DB: helmsman
-    ports:
-      - "5432:5432"
+    secrets:
+      - db_password
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -22,16 +31,17 @@ services:
       context: ../../
       dockerfile: backend/auth/Dockerfile
     container_name: helmsman-auth
-    ports:
-      - "8081:8081"
     environment:
+      <<: *service-environment
       DB_HOST: postgres
-      DB_PORT: 5432
+      DB_PORT: "5432"
       DB_USER: helmsman
-      DB_PASSWORD: helmsman
+      DB_PASSWORD_FILE: /run/secrets/db_password
       DB_NAME: helmsman
-      JWT_SECRET: secret
       PORT: "8080"
+    secrets:
+      - jwt_secret
+      - db_password
     depends_on:
       postgres:
         condition: service_healthy
@@ -41,16 +51,17 @@ services:
       context: ../../
       dockerfile: backend/storage/Dockerfile
     container_name: helmsman-storage
-    ports:
-      - "8080:8080"
     environment:
+      <<: *service-environment
       DB_HOST: postgres
-      DB_PORT: 5432
+      DB_PORT: "5432"
       DB_USER: helmsman
-      DB_PASSWORD: helmsman
+      DB_PASSWORD_FILE: /run/secrets/db_password
       DB_NAME: helmsman
-      JWT_SECRET: secret
       PORT: "8080"
+    secrets:
+      - jwt_secret
+      - db_password
     depends_on:
       postgres:
         condition: service_healthy
@@ -60,38 +71,39 @@ services:
       context: ../../
       dockerfile: backend/topology/Dockerfile
     container_name: helmsman-topology
-    ports:
-      - "8082:8082"
-    environment:
-      JWT_SECRET: secret
+    environment: *service-environment
+    secrets:
+      - jwt_secret
 
   provisioner:
     build:
       context: ../../
       dockerfile: backend/provisioner/Dockerfile
     container_name: helmsman-provisioner
-    ports:
-      - "8083:8083"
-    environment:
-      JWT_SECRET: secret
+    environment: *service-environment
+    secrets:
+      - jwt_secret
 
   executor:
     build:
       context: ../../
       dockerfile: backend/executor/Dockerfile
     container_name: helmsman-executor
-    ports:
-      - "8084:8084"
     environment:
-      JWT_SECRET: secret
+      <<: *service-environment
+      SSH_KNOWN_HOSTS_FILE: /run/secrets/ssh_known_hosts
+    secrets:
+      - jwt_secret
+      - ssh_known_hosts
 
   catalog:
     build:
       context: ../../
       dockerfile: backend/catalog/Dockerfile
     container_name: helmsman-catalog
-    ports:
-      - "8085:8085"
+    environment: *service-environment
+    secrets:
+      - jwt_secret
 
   api-gateway:
     build:
@@ -99,9 +111,10 @@ services:
       dockerfile: backend/api-gateway/Dockerfile
     container_name: helmsman-api-gateway
     ports:
-      - "8000:8000"
-    environment:
-      JWT_SECRET: secret
+      - "127.0.0.1:8000:8000"
+    environment: *service-environment
+    secrets:
+      - jwt_secret
     depends_on:
       - auth
       - storage
@@ -109,6 +122,14 @@ services:
       - provisioner
       - executor
       - catalog
+
+secrets:
+  jwt_secret:
+    file: ./secrets/jwt_secret
+  db_password:
+    file: ./secrets/db_password
+  ssh_known_hosts:
+    file: ./secrets/known_hosts
 
 volumes:
   postgres_data:

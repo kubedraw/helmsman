@@ -2,131 +2,119 @@ package ssh
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
-	"io"
-	"log/slog"
+	"net"
+	"strconv"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 )
 
+const MaxOutputBytes = 1 << 20
+
+var ErrOutputLimit = errors.New("SSH command output exceeded limit")
+
 type Client struct {
-	host string
-	port int
-	user string
-	key  string
+	host            string
+	port            int
+	user            string
+	key             string
+	hostKeyCallback ssh.HostKeyCallback
 }
 
-func NewClient(host string, port int, user string, key string) *Client {
-	return &Client{
-		host: host,
-		port: port,
-		user: user,
-		key:  key,
+func NewClient(host string, port int, user, key string, callback ssh.HostKeyCallback) *Client {
+	return &Client{host: host, port: port, user: user, key: key, hostKeyCallback: callback}
+}
+
+type boundedOutput struct {
+	mu       sync.Mutex
+	buffer   bytes.Buffer
+	exceeded bool
+	close    func()
+}
+
+func (b *boundedOutput) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	remaining := MaxOutputBytes - b.buffer.Len()
+	if len(p) > remaining {
+		b.buffer.Write(p[:remaining])
+		b.exceeded = true
+		b.mu.Unlock()
+		b.close()
+		return remaining, ErrOutputLimit
 	}
+	n, err := b.buffer.Write(p)
+	b.mu.Unlock()
+	return n, err
 }
 
-func (c *Client) Execute(command string) (string, string, error) {
+func (b *boundedOutput) result() (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String(), b.exceeded
+}
+
+func (c *Client) Execute(ctx context.Context, command string) (string, string, error) {
+	if c.hostKeyCallback == nil {
+		return "", "", errors.New("trusted SSH host keys are required")
+	}
 	signer, err := ssh.ParsePrivateKey([]byte(c.key))
 	if err != nil {
-		return "", "", fmt.Errorf("failed to parse private key: %w", err)
+		return "", "", errors.New("invalid SSH private key")
 	}
-
-	config := &ssh.ClientConfig{
-		User: c.user,
-		Auth: []ssh.AuthMethod{
-			ssh.PublicKeys(signer),
-		},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
-		Timeout:         10 * time.Second,
-	}
-
-	addr := fmt.Sprintf("%s:%d", c.host, c.port)
-	client, err := ssh.Dial("tcp", addr, config)
+	addr := net.JoinHostPort(c.host, strconv.Itoa(c.port))
+	transport, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to connect: %w", err)
+		return "", "", fmt.Errorf("SSH connection failed: %w", err)
 	}
+	defer transport.Close()
+	// Closing the transport also interrupts handshake, channel creation and running commands.
+	stop := context.AfterFunc(ctx, func() { transport.Close() })
+	defer stop()
+	deadline := time.Now().Add(10 * time.Second)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	if err := transport.SetDeadline(deadline); err != nil {
+		return "", "", err
+	}
+	cfg := &ssh.ClientConfig{User: c.user, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: c.hostKeyCallback}
+	conn, chans, reqs, err := ssh.NewClientConn(transport, addr, cfg)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
+		return "", "", fmt.Errorf("SSH handshake failed: %w", err)
+	}
+	transport.SetDeadline(time.Time{})
+	client := ssh.NewClient(conn, chans, reqs)
 	defer client.Close()
-
 	session, err := client.NewSession()
 	if err != nil {
-		return "", "", fmt.Errorf("failed to create session: %w", err)
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
+		return "", "", fmt.Errorf("SSH session failed: %w", err)
 	}
 	defer session.Close()
-
-	var stdout, stderr bytes.Buffer
-	session.Stdout = &stdout
-	session.Stderr = &stderr
-
+	closeConnection := func() { transport.Close() }
+	stdout := &boundedOutput{close: closeConnection}
+	stderr := &boundedOutput{close: closeConnection}
+	session.Stdout, session.Stderr = stdout, stderr
 	err = session.Run(command)
+	out, outLimit := stdout.result()
+	errOut, errLimit := stderr.result()
+	if outLimit || errLimit {
+		return out, errOut, ErrOutputLimit
+	}
+	if ctx.Err() != nil {
+		return out, errOut, ctx.Err()
+	}
 	if err != nil {
-		return stdout.String(), stderr.String(), fmt.Errorf("command failed: %w", err)
+		return out, errOut, fmt.Errorf("SSH command failed: %w", err)
 	}
-
-	return stdout.String(), stderr.String(), nil
-}
-
-// ExecuteWithLogs — выполняет команду и выводит логи в реальном времени
-func (c *Client) ExecuteWithLogs(command string, logger *slog.Logger) error {
-	signer, err := ssh.ParsePrivateKey([]byte(c.key))
-	if err != nil {
-		return fmt.Errorf("failed to parse private key: %w", err)
-	}
-
-	config := &ssh.ClientConfig{
-		User: c.user,
-		Auth: []ssh.AuthMethod{
-			ssh.PublicKeys(signer),
-		},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
-		Timeout:         10 * time.Second,
-	}
-
-	addr := fmt.Sprintf("%s:%d", c.host, c.port)
-	client, err := ssh.Dial("tcp", addr, config)
-	if err != nil {
-		return fmt.Errorf("failed to connect: %w", err)
-	}
-	defer client.Close()
-
-	session, err := client.NewSession()
-	if err != nil {
-		return fmt.Errorf("failed to create session: %w", err)
-	}
-	defer session.Close()
-
-	stdout, err := session.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("failed to get stdout pipe: %w", err)
-	}
-	stderr, err := session.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("failed to get stderr pipe: %w", err)
-	}
-
-	// Логируем в реальном времени
-	go io.Copy(&logWriter{logger: logger, level: "stdout"}, stdout)
-	go io.Copy(&logWriter{logger: logger, level: "stderr"}, stderr)
-
-	err = session.Run(command)
-	if err != nil {
-		return fmt.Errorf("command failed: %w", err)
-	}
-
-	return nil
-}
-
-type logWriter struct {
-	logger *slog.Logger
-	level  string
-}
-
-func (w *logWriter) Write(p []byte) (n int, err error) {
-	msg := string(p)
-	if w.level == "stderr" {
-		w.logger.Error(msg)
-	} else {
-		w.logger.Info(msg)
-	}
-	return len(p), nil
+	return out, errOut, nil
 }

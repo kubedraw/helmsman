@@ -40,3 +40,6 @@ coverage.out
 tmp/
 temp/
 *.tmp
+
+# Local credentials and trusted SSH hosts
+/deployments/docker-compose/secrets/

@@ -2,80 +2,60 @@ package middleware
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"strings"
 
-	"github.com/golang-jwt/jwt/v5"
+	"github.com/kubedraw/helmsman/backend/shared/auth"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 )
 
 type contextKey string
 
 const UserIDKey contextKey = "user_id"
+const roleKey contextKey = "role"
 
-func AuthMiddleware(secret string) func(http.Handler) http.Handler {
+func AuthMiddleware(secret, issuer, audience string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authHeader := r.Header.Get("Authorization")
-			if authHeader == "" {
-				slog.Error("Missing Authorization header")
-				http.Error(w, "missing authorization header", http.StatusUnauthorized)
+			parts := strings.Fields(r.Header.Get("Authorization"))
+			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				httpx.WriteError(w, http.StatusUnauthorized, "invalid authorization header")
 				return
 			}
-
-			parts := strings.Split(authHeader, " ")
-			if len(parts) != 2 || parts[0] != "Bearer" {
-				slog.Error("Invalid Authorization header format", "header", authHeader)
-				http.Error(w, "invalid authorization header format", http.StatusUnauthorized)
-				return
-			}
-
-			tokenString := parts[1]
-			slog.Info("Token received", "token_preview", tokenString[:20]+"...")
-
-			token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-				if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-					slog.Error("Invalid signing method", "method", token.Method)
-					return nil, jwt.ErrSignatureInvalid
-				}
-				slog.Info("Using secret for validation", "secret_len", len(secret))
-				return []byte(secret), nil
-			})
-
+			claims, err := auth.ParseToken(parts[1], secret, issuer, audience)
 			if err != nil {
-				slog.Error("Token parse error", "error", err)
-				http.Error(w, "invalid or expired token", http.StatusUnauthorized)
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				httpx.WriteError(w, http.StatusUnauthorized, "invalid or expired token")
 				return
 			}
-
-			if !token.Valid {
-				slog.Error("Token is not valid")
-				http.Error(w, "invalid or expired token", http.StatusUnauthorized)
-				return
-			}
-
-			claims, ok := token.Claims.(jwt.MapClaims)
-			if !ok {
-				slog.Error("Invalid token claims")
-				http.Error(w, "invalid token claims", http.StatusUnauthorized)
-				return
-			}
-
-			userID, ok := claims["user_id"].(string)
-			if !ok || userID == "" {
-				slog.Error("user_id not found in token")
-				http.Error(w, "user_id not found in token", http.StatusUnauthorized)
-				return
-			}
-
-			slog.Info("Token validated successfully", "user_id", userID)
-			ctx := context.WithValue(r.Context(), UserIDKey, userID)
+			ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
+			ctx = context.WithValue(ctx, roleKey, claims.Role)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
 
+func RequireRoles(roles ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := GetUserID(r.Context()); !ok {
+				httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+				return
+			}
+			role, _ := r.Context().Value(roleKey).(string)
+			for _, allowed := range roles {
+				if role == allowed {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			httpx.WriteError(w, http.StatusForbidden, "insufficient permissions")
+		})
+	}
+}
+
 func GetUserID(ctx context.Context) (string, bool) {
-	userID, ok := ctx.Value(UserIDKey).(string)
-	return userID, ok
+	id, ok := ctx.Value(UserIDKey).(string)
+	return id, ok && id != ""
 }

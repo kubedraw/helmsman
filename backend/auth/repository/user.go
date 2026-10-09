@@ -2,8 +2,13 @@ package repository
 
 import (
 	"database/sql"
+	"errors"
 	"time"
+
+	"github.com/lib/pq"
 )
+
+var ErrEmailExists = errors.New("email already exists")
 
 type User struct {
 	ID        string    `json:"id"`
@@ -45,6 +50,10 @@ func (r *userRepository) Create(user *User) error {
 		user.CreatedAt,
 		user.UpdatedAt,
 	)
+	var pqError *pq.Error
+	if errors.As(err, &pqError) && pqError.Code == "23505" && pqError.Constraint == "users_email_key" {
+		return ErrEmailExists
+	}
 	return err
 }
 

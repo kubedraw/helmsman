@@ -64,6 +64,7 @@ func RequestIDMiddleware() func(http.Handler) http.Handler {
 			if requestID == "" {
 				requestID = uuid.New().String()
 			}
+			r.Header.Set("X-Request-ID", requestID)
 			ctx := context.WithValue(r.Context(), "request_id", requestID)
 			w.Header().Set("X-Request-ID", requestID)
 			next.ServeHTTP(w, r.WithContext(ctx))

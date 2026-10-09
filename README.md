@@ -1,0 +1,69 @@
+# Helmsman
+
+Конструктор топологий Kubernetes: Go-сервисы, PostgreSQL и интерфейс Next.js.
+
+## Локальный запуск
+
+Из корня репозитория выполните в PowerShell:
+
+```powershell
+./deployments/docker-compose/init-secrets.ps1
+docker compose -f deployments/docker-compose/docker-compose.yml up --build -d
+cd frontend
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Gateway доступен на localhost:8000. Сервисы и PostgreSQL доступны только внутри сети Compose. Для публикации через Интернет настройте HTTPS и контролируемый reverse proxy; конфигурация Compose предназначена для локальной разработки.
+
+Секреты создаются в `deployments/docker-compose/secrets/`, исключены из Git и контекста Docker и монтируются через Docker secrets. Скрипт сохраняет существующие файлы. JWT_SECRET должен содержать не менее 32 символов. Сервисы отказываются запускаться без него. Вне Compose используйте JWT_SECRET_FILE, DB_PASSWORD_FILE и SSH_KNOWN_HOSTS_FILE либо задайте JWT_SECRET/DB_PASSWORD через окружение. Одновременное задание значения и его файла запрещено.
+
+Если том PostgreSQL уже создан со старым паролем, новая переменная POSTGRES_PASSWORD_FILE его не изменит. Сохраните том: запустите старый экземпляр БД и смените пароль роли helmsman интерактивно через psql / `\password helmsman`, затем положите тот же пароль в файл db_password. Не удаляйте том для смены пароля. После смены JWT-секрета все пользователи должны войти заново.
+
+## Доступ и роли
+
+| Действие | viewer | editor | admin |
+| --- | --- | --- | --- |
+| Читать свои проекты, каталог; validate/analyze | Да | Да | Да |
+| Создавать, изменять, удалять свои проекты | Нет | Да | Да |
+| Generate и SSH apply | Нет | Да | Да |
+| Читать или изменять чужие проекты | Нет | Нет | Нет |
+
+Новая регистрация всегда выдаёт viewer. Роль из тела регистрации не принимается. Чужой и отсутствующий проект возвращают одинаковый 404. Владение проверяется в обработчиках и SQL. Все прикладные маршруты проверяют JWT в gateway и в целевом сервисе; login/register и health открыты.
+
+Роли назначает оператор БД, API назначения ролей пока отсутствует:
+
+```powershell
+docker compose -f deployments/docker-compose/docker-compose.yml exec postgres psql -U helmsman -d helmsman
+```
+
+В psql выполните, заменив email:
+
+```sql
+UPDATE users SET role = 'editor', updated_at = CURRENT_TIMESTAMP
+WHERE email = 'developer@example.com';
+```
+
+После смены роли войдите заново. Роль в выданном токене действует до истечения его срока (по умолчанию 1 час); немедленный отзыв токенов пока отсутствует.
+
+Токен должен быть подписан HS256 и содержать exp, iat, ожидаемые iss/aud, UUID user_id, совпадающий sub и одну из известных ролей. Токены прежнего формата больше не принимаются. Пароль при новой регистрации: минимум 10 символов и максимум 72 байта (предел bcrypt).
+
+## SSH apply
+
+Executor принимает только editor/admin и использует серверный файл known_hosts. Пустой файл запрещает подключения ко всем хостам. Добавьте проверенный ключ каждой целевой машины в `deployments/docker-compose/secrets/known_hosts` в формате OpenSSH: `host ssh-ed25519 BASE64_KEY`; для порта, отличного от 22: `[host]:port ssh-ed25519 BASE64_KEY`. Сверяйте fingerprint по доверенному каналу; результат ssh-keyscan сам по себе не подтверждает подлинность сервера. При изменении файла пересоздайте executor, чтобы загрузить новые ключи.
+
+Ключ клиента используется только на время запроса и не сохраняется. Максимум 4 SSH-команды одновременно, 90 секунд на запрос, 10 секунд на соединение/handshake; stdout и stderr ограничены 1 MiB каждый. Отмена запроса закрывает SSH-соединение. Тела запросов, ключи и сырой вывод команд не пишутся в журнал сервиса.
+
+## Ограничения HTTP
+
+Все сервисы: тело до 1 MiB, 120 запросов/минуту с начальным запасом 30 на TCP IP. Login/register дополнительно ограничены 10 запросами/минуту с запасом 5. Переполнение возвращает 413 или 429 с Retry-After. Недоверенные X-Forwarded-For не влияют на лимит. При использовании reverse proxy клиенты с одним TCP IP делят лимит; настройку доверенных прокси необходимо проектировать отдельно.
+
+Настройки: HTTP_MAX_BODY_BYTES (до 16 MiB), HTTP_RATE_PER_MINUTE, HTTP_RATE_BURST, JWT_EXPIRY (1m–24h), JWT_ISSUER и JWT_AUDIENCE. У HTTP-сервера ограничены размер заголовков, время чтения, записи и простоя.
+
+## Проверки
+
+В каждом модуле `backend/*`: `go test -race ./...` и `go vet ./...`. В `frontend`: `pnpm exec tsc --noEmit`. Для Compose: `docker compose -f deployments/docker-compose/docker-compose.yml config --quiet`.
+
+DB_PASSWORD: минимум 16 байт. Тесты frontend-сессии: `pnpm test:auth` (Node.js 24). Для проверки типов без изменения tracked-кэша: `pnpm exec tsc --noEmit --incremental false`.
+
+План дальнейшей разработки: [docs/development-plan.md](docs/development-plan.md).

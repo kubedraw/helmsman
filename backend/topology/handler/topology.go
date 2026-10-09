@@ -1,12 +1,11 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/topology/model"
 	"github.com/kubedraw/helmsman/backend/topology/validator"
-	"github.com/kubedraw/helmsman/backend/shared/errors"
 )
 
 type TopologyHandler struct{}
@@ -23,8 +22,7 @@ type ValidateRequest struct {
 // Validate — POST /validate
 func (h *TopologyHandler) Validate(w http.ResponseWriter, r *http.Request) {
 	var req ValidateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, errors.NewBadRequest("invalid request body"))
+	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
 

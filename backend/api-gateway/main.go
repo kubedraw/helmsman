@@ -1,101 +1,104 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 
 	"github.com/kubedraw/helmsman/backend/shared/config"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 )
 
-func main() {
-	cfg := config.Load()
-	log := logger.New(cfg.Env)
+func newProxy(target string) http.Handler {
+	u, err := url.Parse(target)
+	if err != nil {
+		panic(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(u)
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
+		httpx.WriteError(w, http.StatusBadGateway, "upstream service unavailable")
+	}
+	return proxy
+}
 
-	log.Info("Starting API Gateway",
-		slog.String("app", cfg.AppName),
-		slog.String("version", cfg.AppVersion),
-		slog.String("env", cfg.Env),
-	)
+// Buffer a bounded body before forwarding, so oversized chunked requests cannot reach an upstream.
+func boundedProxy(cfg *config.Config, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			defer r.Body.Close()
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cfg.HTTPMaxBodyBytes))
+			if err != nil {
+				var limit *http.MaxBytesError
+				if errors.As(err, &limit) {
+					httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
+				} else {
+					httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
+				}
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
-	authURL, _ := url.Parse("http://helmsman-auth:8081")
-	authProxy := httputil.NewSingleHostReverseProxy(authURL)
-
-	storageURL, _ := url.Parse("http://helmsman-storage:8080")
-	storageProxy := httputil.NewSingleHostReverseProxy(storageURL)
-
-	topologyURL, _ := url.Parse("http://helmsman-topology:8082")
-	topologyProxy := httputil.NewSingleHostReverseProxy(topologyURL)
-
-	provisionerURL, _ := url.Parse("http://helmsman-provisioner:8083")
-	provisionerProxy := httputil.NewSingleHostReverseProxy(provisionerURL)
-
-	executorURL, _ := url.Parse("http://helmsman-executor:8084")
-	executorProxy := httputil.NewSingleHostReverseProxy(executorURL)
-
-	catalogURL, _ := url.Parse("http://helmsman-catalog:8085")
-	catalogProxy := httputil.NewSingleHostReverseProxy(catalogURL)
-
+func newRouter(cfg *config.Config, proxies map[string]http.Handler) http.Handler {
 	mux := http.NewServeMux()
-
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok","service":"api-gateway"}`))
 	})
+	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
+	read := func(service string) http.Handler { return protect(boundedProxy(cfg, proxies[service])) }
+	write := func(service string) http.Handler {
+		return protect(middleware.RequireRoles("editor", "admin")(boundedProxy(cfg, proxies[service])))
+	}
+	mux.Handle("POST /auth/register", boundedProxy(cfg, proxies["auth"]))
+	mux.Handle("POST /auth/login", boundedProxy(cfg, proxies["auth"]))
+	mux.Handle("GET /projects", read("storage"))
+	mux.Handle("GET /projects/{id}", read("storage"))
+	mux.Handle("POST /projects", write("storage"))
+	mux.Handle("PUT /projects/{id}", write("storage"))
+	mux.Handle("DELETE /projects/{id}", write("storage"))
+	mux.Handle("POST /validate", read("topology"))
+	mux.Handle("POST /analyze", read("topology"))
+	mux.Handle("POST /generate", write("provisioner"))
+	mux.Handle("POST /apply", write("executor"))
+	mux.Handle("GET /catalog", read("catalog"))
+	return mux
+}
 
-	// Auth (без JWT)
-	mux.HandleFunc("/auth/", func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Proxying auth request", "method", r.Method, "path", r.URL.Path)
-		authProxy.ServeHTTP(w, r)
-	})
-
-	authMiddleware := middleware.AuthMiddleware(cfg.JWTSecret)
-
-	mux.Handle("/projects", authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Proxying storage request", "method", r.Method, "path", r.URL.Path)
-		storageProxy.ServeHTTP(w, r)
-	})))
-	mux.Handle("/projects/", authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Proxying storage request", "method", r.Method, "path", r.URL.Path)
-		storageProxy.ServeHTTP(w, r)
-	})))
-
-	// Validate / generate — open so the designer can pass node properties without auth
-	mux.HandleFunc("/validate", func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Proxying topology request", "method", r.Method, "path", r.URL.Path)
-		topologyProxy.ServeHTTP(w, r)
-	})
-	mux.HandleFunc("/analyze", func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Proxying topology request", "method", r.Method, "path", r.URL.Path)
-		topologyProxy.ServeHTTP(w, r)
-	})
-	mux.HandleFunc("/generate", func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Proxying provisioner request", "method", r.Method, "path", r.URL.Path)
-		provisionerProxy.ServeHTTP(w, r)
-	})
-
-	mux.Handle("/apply", authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Proxying executor request", "method", r.Method, "path", r.URL.Path)
-		executorProxy.ServeHTTP(w, r)
-	})))
-
-	// Catalog — открытый (без JWT)
-	mux.HandleFunc("/catalog", func(w http.ResponseWriter, r *http.Request) {
-		log.Info("Proxying catalog request", "method", r.Method, "path", r.URL.Path)
-		catalogProxy.ServeHTTP(w, r)
-	})
-
-	handler := middleware.RequestIDMiddleware()(mux)
-	handler = middleware.LoggerMiddleware(log)(handler)
-	handler = middleware.CORSMiddleware()(handler)
-
-	addr := ":8000"
-	log.Info("Gateway starting", "address", addr)
-
-	if err := http.ListenAndServe(addr, handler); err != nil {
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("Invalid configuration", "error", err)
+		os.Exit(1)
+	}
+	log := logger.New(cfg.Env)
+	proxies := map[string]http.Handler{
+		"auth":        newProxy("http://helmsman-auth:8081"),
+		"storage":     newProxy("http://helmsman-storage:8080"),
+		"topology":    newProxy("http://helmsman-topology:8082"),
+		"provisioner": newProxy("http://helmsman-provisioner:8083"),
+		"executor":    newProxy("http://helmsman-executor:8084"),
+		"catalog":     newProxy("http://helmsman-catalog:8085"),
+	}
+	log.Info("Gateway starting", "address", ":8000")
+	if err := httpx.NewServer(":8000", middleware.Stack(cfg, log, newRouter(cfg, proxies))).ListenAndServe(); err != nil {
 		log.Error("Gateway failed", "error", err)
+		os.Exit(1)
 	}
 }
