@@ -6,9 +6,9 @@ import (
 
 	"github.com/kubedraw/helmsman/backend/provisioner/generator"
 	"github.com/kubedraw/helmsman/backend/shared/api"
-	"github.com/kubedraw/helmsman/backend/shared/catalog"
 	"github.com/kubedraw/helmsman/backend/shared/errors"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
+	analysis "github.com/kubedraw/helmsman/backend/shared/topology"
 )
 
 type ProvisionerHandler struct{}
@@ -40,12 +40,14 @@ func (h *ProvisionerHandler) Generate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if issues := catalog.Validate(&effective); len(issues) > 0 {
-		httpx.WriteErrorCode(w, http.StatusBadRequest, api.ValidationFailed, "settings do not match the server catalog", issues...)
+	result := analysis.Analyze(&effective)
+	if !result.Valid {
+		httpx.WriteErrorCode(w, http.StatusBadRequest, api.ValidationFailed, "topology analysis failed", result.Errors...)
 		return
 	}
 
-	kubeadmConfig, err := generator.GenerateKubeadmConfig(&req.Topology, req.KubernetesVersion)
+	ordered := analysis.Ordered(&effective, result)
+	kubeadmConfig, err := generator.GenerateKubeadmConfig(&ordered, req.KubernetesVersion)
 	if err != nil {
 		httpx.WriteAppError(w, errors.NewBadRequest(err.Error()))
 		return

@@ -1,0 +1,211 @@
+{
+  "nodes": [
+    {
+      "id": "n1",
+      "type": "load-balancer",
+      "name": "lb-01",
+      "ip": "10.0.0.5",
+      "properties": {
+        "hostname": "lb-01",
+        "vip": "10.0.0.5",
+        "port": "6443",
+        "engine": "haproxy",
+        "replicas": "2",
+        "failureDomains": "zone-a,zone-b"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "control-plane",
+      "name": "cp-01",
+      "ip": "10.0.0.10",
+      "properties": {
+        "hostname": "cp-01",
+        "ip": "10.0.0.10",
+        "k8sVersion": "1.36.5",
+        "podCidr": "10.244.0.0/16",
+        "svcCidr": "10.96.0.0/12",
+        "cri": "containerd",
+        "failureDomain": "zone-a"
+      }
+    },
+    {
+      "id": "n3",
+      "type": "control-plane",
+      "name": "cp-02",
+      "ip": "10.0.0.11",
+      "properties": {
+        "hostname": "cp-02",
+        "ip": "10.0.0.11",
+        "k8sVersion": "1.36.5",
+        "podCidr": "10.244.0.0/16",
+        "svcCidr": "10.96.0.0/12",
+        "cri": "containerd",
+        "failureDomain": "zone-b"
+      }
+    },
+    {
+      "id": "n4",
+      "type": "control-plane",
+      "name": "cp-03",
+      "ip": "10.0.0.12",
+      "properties": {
+        "hostname": "cp-03",
+        "ip": "10.0.0.12",
+        "k8sVersion": "1.36.5",
+        "podCidr": "10.244.0.0/16",
+        "svcCidr": "10.96.0.0/12",
+        "cri": "containerd",
+        "failureDomain": "zone-c"
+      }
+    },
+    {
+      "id": "n5",
+      "type": "worker",
+      "name": "worker-01",
+      "ip": "10.0.0.20",
+      "properties": {
+        "hostname": "worker-01",
+        "ip": "10.0.0.20",
+        "cpu": "4",
+        "memory": "16",
+        "role": "general",
+        "failureDomain": "zone-a"
+      }
+    },
+    {
+      "id": "n6",
+      "type": "worker",
+      "name": "worker-02",
+      "ip": "10.0.0.21",
+      "properties": {
+        "hostname": "worker-02",
+        "ip": "10.0.0.21",
+        "cpu": "4",
+        "memory": "16",
+        "role": "general",
+        "failureDomain": "zone-b"
+      }
+    },
+    {
+      "id": "n7",
+      "type": "worker",
+      "name": "worker-03",
+      "ip": "10.0.0.22",
+      "properties": {
+        "hostname": "worker-03",
+        "ip": "10.0.0.22",
+        "cpu": "4",
+        "memory": "16",
+        "role": "general",
+        "failureDomain": "zone-c"
+      }
+    },
+    {
+      "id": "n8",
+      "type": "cni",
+      "name": "CNI Plugin",
+      "ip": "",
+      "properties": {
+        "provider": "calico",
+        "podCidr": "10.244.0.0/16",
+        "encapsulation": "vxlan",
+        "version": "3.33.0"
+      }
+    },
+    {
+      "id": "n9",
+      "type": "ingress",
+      "name": "Ingress Controller",
+      "ip": "",
+      "properties": {
+        "provider": "traefik",
+        "replicas": "2",
+        "tls": "manual",
+        "version": "41.7.0"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "n1-n2",
+      "source": "n1",
+      "target": "n2"
+    },
+    {
+      "id": "n1-n3",
+      "source": "n1",
+      "target": "n3"
+    },
+    {
+      "id": "n1-n4",
+      "source": "n1",
+      "target": "n4"
+    },
+    {
+      "id": "n8-n2",
+      "source": "n8",
+      "target": "n2"
+    },
+    {
+      "id": "n8-n3",
+      "source": "n8",
+      "target": "n3"
+    },
+    {
+      "id": "n8-n4",
+      "source": "n8",
+      "target": "n4"
+    },
+    {
+      "id": "n2-n5",
+      "source": "n2",
+      "target": "n5"
+    },
+    {
+      "id": "n2-n6",
+      "source": "n2",
+      "target": "n6"
+    },
+    {
+      "id": "n2-n7",
+      "source": "n2",
+      "target": "n7"
+    },
+    {
+      "id": "n3-n5",
+      "source": "n3",
+      "target": "n5"
+    },
+    {
+      "id": "n3-n6",
+      "source": "n3",
+      "target": "n6"
+    },
+    {
+      "id": "n3-n7",
+      "source": "n3",
+      "target": "n7"
+    },
+    {
+      "id": "n4-n5",
+      "source": "n4",
+      "target": "n5"
+    },
+    {
+      "id": "n4-n6",
+      "source": "n4",
+      "target": "n6"
+    },
+    {
+      "id": "n4-n7",
+      "source": "n4",
+      "target": "n7"
+    },
+    {
+      "id": "n5-n9",
+      "source": "n5",
+      "target": "n9"
+    }
+  ]
+}

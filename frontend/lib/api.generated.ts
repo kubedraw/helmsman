@@ -116,7 +116,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reserved for server planning; currently returns HTTP 501 */
+        /** Analyze graph, networks, HA and application dependencies; invalid graphs have no plan */
         post: operations["analyzeTopology"];
         delete?: never;
         options?: never;
@@ -312,6 +312,37 @@ export interface components {
         ValidateResponse: {
             valid: boolean;
             errors: components["schemas"]["FieldError"][];
+        };
+        AnalysisDependency: {
+            node_id: string;
+            depends_on: string[];
+        };
+        AnalysisStage: {
+            index: number;
+            node_ids: string[];
+        };
+        /** @description Static checks of the declared core topology, not a live availability test. */
+        HAReport: {
+            enabled: boolean;
+            /** @enum {string} */
+            mode: "stacked" | "external";
+            resilient: boolean;
+            control_planes: number;
+            etcd_members: number;
+            quorum: number;
+            failure_tolerance: number;
+            load_balancer_replicas: number;
+        };
+        AnalyzeResponse: {
+            valid: boolean;
+            errors: components["schemas"]["FieldError"][];
+            warnings: components["schemas"]["FieldError"][];
+            node_order: string[];
+            stages: components["schemas"]["AnalysisStage"][];
+            dependencies: components["schemas"]["AnalysisDependency"][];
+            bootstrap_node_id: string;
+            api_endpoint: string;
+            ha: components["schemas"]["HAReport"];
         };
         GenerateRequest: {
             topology: components["schemas"]["Topology"];
@@ -689,7 +720,16 @@ export interface operations {
             };
         };
         responses: {
-            501: components["responses"]["Error"];
+            /** @description Analysis result; semantic errors are returned with valid false */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["RequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyzeResponse"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

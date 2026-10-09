@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test"
+import { analysisResponse } from "./analysis-fixture.mjs"
 import { readFileSync } from "node:fs"
 import { randomUUID } from "node:crypto"
 
@@ -22,6 +23,7 @@ async function fixture(page, { role = "editor", projects = [] } = {}) {
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
+    if (path === "/api/v1/analyze") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(analysisResponse(request.postDataJSON().topology)) })
     if (path === "/api/v1/catalog") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(catalog) })
     if (!path.startsWith("/api/v1/projects")) {
       throw new Error("Unexpected API request: " + path)
@@ -149,6 +151,11 @@ test("viewer opens legacy graphs but cannot edit, save or delete", async ({ page
   await expect(page.getByRole("button", { name: "Remove Node" })).toBeDisabled()
   await page.keyboard.press("Delete")
   await expect(page.locator(".react-flow__node")).toHaveCount(1)
+  await page.getByRole("button", { name: "Analysis", exact: true }).click()
+  const report = page.getByRole("region", { name: "Topology analysis" })
+  await expect(report).toContainText("Incomplete cluster topology")
+  await expect(report).toContainText("At least one control-plane is required.")
+  await expect(report).not.toContainText("Single control-plane topology")
   expect(state.writes).toEqual([])
   expect(state.errors).toEqual([])
 })

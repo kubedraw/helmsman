@@ -43,8 +43,8 @@ function InspectorBody({ node, nodeIndex, errors, clusters, onChange, onRename, 
   const spec = byKind[node.data.kind]
   const accent = ACCENT_VAR[spec.accent]
   const Icon = spec.icon
-  const nodeErrors = errors.filter((error) => error.field.startsWith("nodes[" + nodeIndex + "].properties."))
-  const generalErrors = nodeErrors.filter((error) => !Object.hasOwn(spec.settings_schema.properties, error.field.split(".").at(-1)!))
+  const nodeErrors = errors.filter((error) => error.field === "nodes[" + nodeIndex + "]" || error.field.startsWith("nodes[" + nodeIndex + "]."))
+  const generalErrors = nodeErrors.filter((error) => !error.field.includes(".properties.") || !Object.hasOwn(spec.settings_schema.properties, error.field.split(".").at(-1)!))
   const extra = Object.entries(node.data.config).filter(([key]) => !Object.hasOwn(spec.settings_schema.properties, key))
   const selectedVersion = String(node.data.config[spec.version_field ?? ""] ?? "")
   const selectedVariant = spec.variant_field ? String(node.data.config[spec.variant_field] ?? spec.settings_schema.properties[spec.variant_field].default) : ""

@@ -8,6 +8,7 @@ export type BackendNode = components["schemas"]["Node"]
 export type BackendEdge = components["schemas"]["Edge"]
 export type BackendTopology = components["schemas"]["Topology"]
 export type ValidateResponse = components["schemas"]["ValidateResponse"]
+export type AnalyzeResponse = components["schemas"]["AnalyzeResponse"]
 export type GenerateResponse = components["schemas"]["GenerateResponse"]
 export type Project = components["schemas"]["Project"]
 export type CreateProjectRequest = components["schemas"]["CreateProjectRequest"]
@@ -41,13 +42,10 @@ export function validateTopologyRemote(topology: BackendTopology) {
   return api<ValidateResponse>("/api/v1/validate", { method: "POST", body: JSON.stringify({ topology }) })
 }
 
-export function generateFromTopology(topology: BackendTopology, kubernetesVersion?: string) {
-  const cp = topology.nodes.find((node) => node.type === "control-plane")
-  const version = kubernetesVersion ||
-    (cp?.properties?.k8sVersion ? "v" + cp.properties.k8sVersion.replace(/^v/, "") : undefined)
+export function generateFromTopology(topology: BackendTopology, kubernetesVersion?: string, options?: Pick<RequestInit, "signal">) {
   return api<GenerateResponse>("/api/v1/generate", {
-    method: "POST",
-    body: JSON.stringify({ topology, kubernetes_version: version }),
+    ...options, method: "POST",
+    body: JSON.stringify({ topology, ...(kubernetesVersion ? { kubernetes_version: kubernetesVersion } : {}) }),
   })
 }
 
@@ -64,8 +62,8 @@ export function updateProject(id: string, request: UpdateProjectRequest, options
 export function deleteProject(id: string, options?: ProjectOptions) {
   return api<void>("/api/v1/projects/{id}", { ...options, pathParams: { id }, method: "DELETE" })
 }
-export function analyzeTopology(topology: BackendTopology) {
-  return api<never>("/api/v1/analyze", { method: "POST", body: JSON.stringify({ topology }) })
+export function analyzeTopology(topology: BackendTopology, options?: Pick<RequestInit, "signal">) {
+  return api<AnalyzeResponse>("/api/v1/analyze", { ...options, method: "POST", body: JSON.stringify({ topology }) })
 }
 export function applyCommand(request: ApplyRequest) {
   return api<components["schemas"]["ApplyResponse"]>("/api/v1/apply", { method: "POST", body: JSON.stringify(request) })

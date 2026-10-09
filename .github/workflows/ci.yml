@@ -79,5 +79,5 @@ jobs:
         run: pnpm build
       - name: Install browser for UI tests
         run: pnpm exec playwright install --with-deps chromium
-      - name: Test project UI
+      - name: Test topology, catalog and project UI
         run: pnpm test:e2e

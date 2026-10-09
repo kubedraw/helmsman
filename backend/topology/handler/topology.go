@@ -28,11 +28,11 @@ func (h *TopologyHandler) Validate(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
-// Analyze — POST /api/v1/analyze (пока заглушка, дальше добавим топологическую сортировку)
+// Analyze returns semantic diagnostics and a deterministic application plan.
 func (h *TopologyHandler) Analyze(w http.ResponseWriter, r *http.Request) {
 	var req api.ValidateRequest
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	httpx.WriteError(w, http.StatusNotImplemented, "topology analysis is not implemented")
+	httpx.WriteJSON(w, http.StatusOK, validator.Analyze(&req.Topology))
 }

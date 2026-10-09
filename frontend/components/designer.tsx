@@ -18,7 +18,6 @@ import {
   type Edge,
   type NodeTypes,
   type ReactFlowInstance,
-  MarkerType,
 } from "@xyflow/react"
 
 import { K8sNode } from "@/components/k8s-node"
@@ -28,41 +27,20 @@ import { Topbar } from "@/components/topbar"
 import { ProjectBar } from "@/components/project-bar"
 import { CatalogProvider, useCatalog } from "@/components/catalog-provider"
 import { clusterVersions, reconcileConfig, validateCatalog } from "@/lib/catalog-settings"
+import { TopologyAnalysisPanel } from "@/components/topology-analysis-panel"
+import { TopologyAnalysis } from "@/lib/topology-analysis"
+import { buildNode, edgeStyle, createHATemplate } from "@/lib/topology-template"
 import { DialogBox } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { ProjectWorkspace } from "@/lib/project-workspace"
 import type { AuthUser } from "@/lib/auth"
 import { ApplyConsole, type LogLine } from "@/components/apply-console"
 import { ACCENT_VAR, type ComponentSpec, type NodeKind, type CatalogByKind } from "@/lib/catalog"
-import {
-  validateTopology,
-  generateCommands,
-  generateClusterYaml,
-  type FlowNode,
-  type K8sNodeData,
-} from "@/lib/cluster"
+import type { FlowNode, K8sNodeData } from "@/lib/cluster"
 import { useAuth } from "@/components/auth-provider"
-import { generateFromTopology, toBackendTopology, validateTopologyRemote } from "@/lib/api"
+import { generateFromTopology, toBackendTopology, type GenerateResponse } from "@/lib/api"
 
 const nodeTypes: NodeTypes = { k8s: K8sNode }
-
-const nextId = () => crypto.randomUUID()
-
-function buildNode(spec: ComponentSpec, position: { x: number; y: number }): FlowNode {
-  const config: Record<string, string | number> = {}
-  for (const f of spec.fields) config[f.key] = f.default
-  return {
-    id: nextId(),
-    type: "k8s",
-    position,
-    data: { kind: spec.kind, label: spec.label, config, status: "idle" },
-  }
-}
-
-const edgeStyle = (color: string) => ({
-  style: { stroke: color },
-  markerEnd: { type: MarkerType.ArrowClosed, color },
-})
 
 function initialGraph(byKind: CatalogByKind) {
   const initialNodes: FlowNode[] = [
@@ -98,6 +76,12 @@ function DesignerInner({ user }: { user: AuthUser }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [consoleOpen, setConsoleOpen] = useState(false)
+  const [analysisOpen, setAnalysisOpen] = useState(false)
+  const [analyzer] = useState(() => new TopologyAnalysis())
+  const analysisState = useSyncExternalStore(analyzer.subscribe, analyzer.getSnapshot, analyzer.getSnapshot)
+  const [generated, setGenerated] = useState<{ key: string; artifacts: GenerateResponse } | null>(null)
+  const [generationKey, setGenerationKey] = useState("")
+  const artifactRequest = useRef<AbortController | null>(null)
   const [pendingChange, setPendingChange] = useState<"clear" | "template" | "logout" | null>(null)
   const canEdit = workspace.canWrite && !running && projectState.operation === null
   const nodesInitialized = useNodesInitialized()
@@ -137,12 +121,24 @@ function DesignerInner({ user }: { user: AuthUser }) {
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId])
   const topology = useMemo(() => toBackendTopology(nodes, edges), [nodes, edges])
+  const graphKey = JSON.stringify(topology)
+  useEffect(() => { analyzer.update(topology) }, [analyzer, topology])
+  useEffect(() => () => { analyzer.dispose(); artifactRequest.current?.abort() }, [analyzer])
+  const analysis = analysisState.key === graphKey ? analysisState.result : null
+  const analysisError = analysisState.key === graphKey ? analysisState.error : null
+  const analysisPending = !analysis && !analysisError
   const catalogErrors = useMemo(() => validateCatalog(catalog, topology), [catalog, topology])
   const clusters = useMemo(() => clusterVersions(catalog, topology), [catalog, topology])
-  const issues = useMemo(() => [...validateTopology(nodes, edges),
-    ...catalogErrors.map((error) => ({ level: "error" as const, message: error.field + ": " + error.message }))], [nodes, edges, catalogErrors])
-  const steps = useMemo(() => generateCommands(nodes), [nodes])
-  const yaml = useMemo(() => generateClusterYaml(nodes), [nodes])
+  const fieldErrors = useMemo(() => [...new Map([...catalogErrors, ...(analysis?.errors ?? [])]
+    .map((error) => [error.field + "|" + error.message, error])).values()], [catalogErrors, analysis])
+  const issues = useMemo(() => [
+    ...fieldErrors.map((error) => ({ level: "error" as const, message: error.message })),
+    ...(analysis?.warnings ?? []).map((warning) => ({ level: "warning" as const, message: warning.message })),
+    ...(analysisError ? [{ level: "error" as const, message: analysisError }] : []),
+  ], [fieldErrors, analysis, analysisError])
+  const displayEdges = useMemo(() => edges.map((edge, index) => fieldErrors.some((error) => error.field.startsWith("edges[" + index + "]"))
+    ? { ...edge, style: { ...edge.style, stroke: "var(--destructive)", strokeWidth: 2.5 } }
+    : edge), [edges, fieldErrors])
 
   const onConnect = useCallback(
     (conn: Connection) => {
@@ -207,104 +203,37 @@ function DesignerInner({ user }: { user: AuthUser }) {
     [setNodes, setEdges, canEdit],
   )
 
-  const setStatus = useCallback(
-    (nodeId: string, status: K8sNodeData["status"]) => {
-      setNodes((nds) => nds.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, status } } : n)))
-    },
-    [setNodes],
-  )
-
-  const setAllStatus = useCallback(
-    (status: K8sNodeData["status"]) => {
-      setNodes((nds) => nds.map((n) => ({ ...n, data: { ...n.data, status } })))
-    },
-    [setNodes],
-  )
-
-  const animateEdges = useCallback(
-    (on: boolean) => {
-      setEdges((eds) => eds.map((e) => ({ ...e, className: on ? "edge-animated" : undefined })))
-    },
-    [setEdges],
-  )
-
-  const pushLog = (text: string, tone: LogLine["tone"] = "default") =>
-    setLogs((l) => [...l, { id: `${Date.now()}-${Math.random()}`, text, tone }])
-
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-  const onApply = useCallback(async () => {
-    if (user?.role !== "editor" && user?.role !== "admin") return
+  const onApply = async () => {
+    if (!canEdit || !analysis?.valid || fieldErrors.length > 0) return
     setConsoleOpen(true)
+    setAnalysisOpen(false)
     setRunning(true)
     setLogs([])
-    animateEdges(true)
-
-    const computedSteps = generateCommands(nodes)
-    const topology = toBackendTopology(nodes, edges)
-
-    pushLog("helmsman apply — sending topology properties to backend", "muted")
-    pushLog(`${nodes.length} nodes · ${edges.length} links · ${computedSteps.length} local steps`, "muted")
-    pushLog("")
-
-    setAllStatus("queued")
-    await sleep(200)
-
+    setGenerationKey(graphKey)
+    const controller = new AbortController()
+    artifactRequest.current?.abort()
+    artifactRequest.current = controller
+    const pushLog = (text: string, tone: LogLine["tone"] = "default") =>
+      setLogs((current) => [...current, { id: crypto.randomUUID(), text, tone }])
+    pushLog("Server topology analysis passed.", "success")
+    pushLog("API endpoint: " + analysis.api_endpoint, "muted")
+    for (const stage of analysis.stages) {
+      const names = stage.node_ids.map((id) => topology.nodes.find((node) => node.id === id)?.name ?? id)
+      pushLog("Stage " + (stage.index + 1) + ": " + names.join(", "), "muted")
+    }
     try {
-      pushLog("▶ POST /api/v1/validate", "warning")
-      const validation = await validateTopologyRemote(topology)
-      if (!validation.valid) {
-        for (const err of validation.errors) {
-          pushLog(`✗ ${err.field}: ${err.message}`, "error")
-        }
-        setAllStatus("error")
-        animateEdges(false)
-        setRunning(false)
-        return
-      }
-      pushLog("✓ topology valid", "success")
-      pushLog("")
-
-      pushLog("▶ POST /api/v1/generate — forwarding node properties", "warning")
-      for (const n of topology.nodes) {
-        const props = Object.entries(n.properties ?? {})
-          .map(([k, v]) => `${k}=${v}`)
-          .join(" ")
-        pushLog(`  ${n.type}/${n.name}: ${props || "(no props)"}`, "muted")
-      }
-
-      const generated = await generateFromTopology(topology)
-      pushLog("✓ provisioner returned kubeadm config", "success")
-      pushLog("")
-      for (const line of generated.kubeadm_config.split("\n")) {
-        pushLog(line, "cmd")
-      }
-      pushLog("")
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
-      pushLog(`✗ backend unreachable or failed: ${message}`, "error")
-      setAllStatus("error")
-      animateEdges(false)
-      setRunning(false)
-      return
+      pushLog("Generating configuration and bootstrap scripts…", "warning")
+      const artifacts = await generateFromTopology(topology, undefined, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      setGenerated({ key: graphKey, artifacts })
+      pushLog("Plan and artifacts are ready for review.", "success")
+      pushLog("Infrastructure execution is not connected.", "muted")
+    } catch (failure) {
+      if (!controller.signal.aborted) pushLog(failure instanceof Error ? failure.message : "Generation failed.", "error")
+    } finally {
+      if (!controller.signal.aborted) setRunning(false)
     }
-
-    for (const step of computedSteps) {
-      setStatus(step.nodeId, "provisioning")
-      pushLog(`▶ ${step.title}`, "warning")
-      for (const cmd of step.commands) {
-        pushLog(cmd.replace(/\n/g, " "), "cmd")
-        await sleep(180 + Math.random() * 180)
-      }
-      setStatus(step.nodeId, "ready")
-      pushLog(`✓ ${step.title} — done`, "success")
-      pushLog("")
-    }
-
-    animateEdges(false)
-    pushLog("Cluster bootstrap plan complete.", "success")
-    setRunning(false)
-  }, [nodes, edges, animateEdges, setAllStatus, setStatus, user?.role])
+  }
 
   const onClear = useCallback(() => {
     setNodes([])
@@ -313,34 +242,9 @@ function DesignerInner({ user }: { user: AuthUser }) {
   }, [setNodes, setEdges])
 
   const onLoadTemplate = useCallback(() => {
-    const lb = buildNode(byKind["load-balancer"], { x: 60, y: 240 })
-    const cp1 = buildNode(byKind["control-plane"], { x: 340, y: 80 })
-    const cp2 = buildNode(byKind["control-plane"], { x: 340, y: 360 })
-    cp2.data.config.hostname = "cp-02"
-    cp2.data.config.ip = "10.0.0.11"
-    const etcd = buildNode(byKind["etcd"], { x: 340, y: 220 })
-    const cni = buildNode(byKind["cni"], { x: 620, y: 360 })
-    const w1 = buildNode(byKind["worker"], { x: 660, y: 40 })
-    const w2 = buildNode(byKind["worker"], { x: 660, y: 180 })
-    w2.data.config.hostname = "worker-02"
-    w2.data.config.ip = "10.0.0.21"
-    const ing = buildNode(byKind["ingress"], { x: 940, y: 60 })
-    const mon = buildNode(byKind["monitoring"], { x: 940, y: 220 })
-
-    const tNodes = [lb, cp1, cp2, etcd, cni, w1, w2, ing, mon]
-    const mk = (s: string, t: string, c: string) => ({ id: `${s}-${t}`, source: s, target: t, ...edgeStyle(c) })
-    const tEdges: Edge[] = [
-      mk(lb.id, cp1.id, "var(--info)"),
-      mk(lb.id, cp2.id, "var(--info)"),
-      mk(etcd.id, cp1.id, "var(--warning)"),
-      mk(cni.id, cp1.id, "var(--primary)"),
-      mk(cp1.id, w1.id, "var(--border)"),
-      mk(cp1.id, w2.id, "var(--border)"),
-      mk(w1.id, ing.id, "var(--success)"),
-      mk(cp1.id, mon.id, "var(--success)"),
-    ]
-    setNodes(tNodes)
-    setEdges(tEdges)
+    const template = createHATemplate(byKind)
+    setNodes(template.nodes)
+    setEdges(template.edges)
     setSelectedId(null)
     setTimeout(() => rfRef.current?.fitView({ padding: 0.2, duration: 600 }), 50)
   }, [setNodes, setEdges, byKind])
@@ -351,6 +255,9 @@ function DesignerInner({ user }: { user: AuthUser }) {
         nodeCount={nodes.length}
         edgeCount={edges.length}
         issues={issues}
+        analysisPending={analysisPending}
+        analysisReady={!!analysis?.valid}
+        onAnalysis={() => { setAnalysisOpen(true); setConsoleOpen(false) }}
         running={running}
         onApply={onApply}
         editingDisabled={!canEdit}
@@ -366,11 +273,12 @@ function DesignerInner({ user }: { user: AuthUser }) {
           <div className="relative min-h-0 flex-1" ref={wrapperRef}>
             <ReactFlow
               nodes={nodes}
-              edges={edges}
+              edges={displayEdges}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              isValidConnection={({ source, target }) => Boolean(source && target && source !== target)}
               nodesDraggable={canEdit}
               nodesConnectable={canEdit}
               edgesReconnectable={canEdit}
@@ -406,17 +314,21 @@ function DesignerInner({ user }: { user: AuthUser }) {
             </ReactFlow>
           </div>
 
+          <TopologyAnalysisPanel open={analysisOpen} pending={analysisPending} error={analysisError} result={analysis}
+            graph={topology} nodes={nodes} onSelect={setSelectedId} onRetry={analyzer.retry} onClose={() => setAnalysisOpen(false)} />
           <ApplyConsole
             open={consoleOpen}
             onClose={() => setConsoleOpen(false)}
-            logs={logs}
-            steps={steps}
-            yaml={yaml}
+            logs={generationKey === graphKey ? logs : []}
+            result={analysis}
+            nodes={nodes}
+            onSelect={setSelectedId}
+            artifacts={generated?.key === graphKey ? generated.artifacts : null}
             running={running}
           />
         </div>
 
-        <Inspector errors={catalogErrors} nodeIndex={nodes.findIndex((node) => node.id === selectedId)} clusters={clusters} node={selectedNode} onChange={onConfigChange} onRename={onRename} onDelete={onDelete} disabled={!canEdit} />
+        <Inspector errors={fieldErrors} nodeIndex={nodes.findIndex((node) => node.id === selectedId)} clusters={clusters} node={selectedNode} onChange={onConfigChange} onRename={onRename} onDelete={onDelete} disabled={!canEdit} />
       </div>
       <DialogBox open={pendingChange !== null} onOpenChange={(open) => { if (!open) setPendingChange(null) }}
         title="Discard unsaved changes?" description="Your changes have not been saved. Save the project first if you want to keep them.">

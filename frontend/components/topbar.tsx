@@ -15,6 +15,7 @@ import {
   Loader2,
   Trash2,
   LayoutTemplate,
+  ListChecks,
   AlertTriangle,
   CircleCheck,
   CircleAlert,
@@ -25,6 +26,9 @@ interface TopbarProps {
   nodeCount: number
   edgeCount: number
   issues: ValidationIssue[]
+  analysisPending: boolean
+  analysisReady: boolean
+  onAnalysis: () => void
   running: boolean
   onApply: () => void
   onClear: () => void
@@ -33,12 +37,12 @@ interface TopbarProps {
   onLogout?: () => void
 }
 
-export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear, onLoadTemplate, editingDisabled = false, onLogout }: TopbarProps) {
+export function Topbar({ nodeCount, edgeCount, issues, analysisPending, analysisReady, onAnalysis, running, onApply, onClear, onLoadTemplate, editingDisabled = false, onLogout }: TopbarProps) {
   const { user, logout } = useAuth()
   const errors = issues.filter((i) => i.level === "error")
   const warnings = issues.filter((i) => i.level === "warning")
   const canWrite = user?.role === "editor" || user?.role === "admin"
-  const canApply = canWrite && nodeCount > 0 && errors.length === 0 && !running && !editingDisabled
+  const canApply = analysisReady && canWrite && nodeCount > 0 && errors.length === 0 && !running && !editingDisabled
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-sidebar px-4">
@@ -60,13 +64,14 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
       </div>
 
       <div className="flex items-center gap-2">
+        {analysisPending && <span role="status" className="text-xs text-muted-foreground">Analyzing topology…</span>}
         {errors.length > 0 ? (
           <ValidationPill tone="error" icon={CircleAlert} count={errors.length} issues={errors} label="error" />
         ) : null}
         {warnings.length > 0 ? (
           <ValidationPill tone="warning" icon={AlertTriangle} count={warnings.length} issues={warnings} label="warning" />
         ) : null}
-        {errors.length === 0 && warnings.length === 0 && nodeCount > 0 ? (
+        {analysisReady && errors.length === 0 && warnings.length === 0 && nodeCount > 0 ? (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--success)]/30 bg-[var(--success)]/10 px-2.5 py-1 text-xs font-medium text-[var(--success)]">
             <CircleCheck className="size-3.5" />
             Valid topology
@@ -103,6 +108,7 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
             <div className="mx-1 hidden h-7 w-px bg-border sm:block" />
           </div>
         ) : null}
+        <Button variant="ghost" size="sm" onClick={onAnalysis} disabled={running} className="gap-1.5"><ListChecks className="size-4" />Analysis</Button>
         <Button variant="ghost" size="sm" onClick={onLoadTemplate} disabled={editingDisabled} className="gap-1.5">
           <LayoutTemplate className="size-4" />
           HA Template
@@ -113,7 +119,7 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
         </Button>
         <Button title={!canWrite ? "An editor or admin role is required" : undefined} onClick={onApply} disabled={!canApply} size="sm" className="gap-1.5 font-medium">
           {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
-          {running ? "Provisioning…" : "Apply Infrastructure"}
+          {running ? "Generating…" : "Generate artifacts"}
         </Button>
       </div>
     </header>
