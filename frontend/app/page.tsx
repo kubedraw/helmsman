@@ -30,5 +30,5 @@ function AppShell() {
   }
 
   if (!user) return <AuthScreen />
-  return <Designer />
+  return <Designer key={user.id + ":" + user.role} user={user} />
 }

@@ -1,0 +1,246 @@
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const { COMPONENT_CATALOG } = require("./catalog.ts")
+const { serializeProjectGraph, restoreProjectGraph, projectFingerprint } = require("./project-graph.ts")
+const { ProjectWorkspace } = require("./project-workspace.ts")
+const { ApiError } = require("./http.ts")
+
+const user = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
+const id = "28d7b9dc-e2a0-4f83-9cdb-16b34d75aabb"
+const key = "helmsman:active-project:" + user
+function initial() {
+  const spec = COMPONENT_CATALOG.find((item) => item.kind === "worker")
+  return {
+    nodes: [{
+      id: "n6", type: "k8s", position: { x: -123.5, y: 456.25 },
+      data: { kind: "worker", label: "Display name", status: "idle",
+        config: { ...Object.fromEntries(spec.fields.map((field) => [field.key, field.default])), custom: "preserved" },
+        labels: { pool: "production" } },
+    }, { id: "cp", type: "k8s", position: { x: 0, y: 0 }, data: {
+      kind: "control-plane", label: "Control Plane", status: "idle",
+      config: Object.fromEntries(COMPONENT_CATALOG.find((item) => item.kind === "control-plane").fields.map((field) => [field.key, field.default])),
+    } }],
+    edges: [{ id: "link", source: "cp", target: "n6", sourceHandle: "out", targetHandle: "in" }],
+  }
+}
+function project(graph = serializeProjectGraph(initial().nodes, initial().edges)) {
+  return { id, name: "Saved", description: "Description", user_id: user, topology: graph,
+    status: "draft", created_at: "2026-10-09T10:00:00Z", updated_at: "2026-10-09T10:00:00Z" }
+}
+function storage() {
+  const values = new Map()
+  return { values, getItem: (name) => values.get(name) ?? null,
+    setItem: (name, value) => values.set(name, value), removeItem: (name) => values.delete(name) }
+}
+function fakeAPI(overrides = {}) {
+  return {
+    get: async () => project(), list: async () => [project()],
+    create: async (body) => ({ ...project(body.topology), name: body.name, description: body.description }),
+    update: async (_id, body) => ({ ...project(body.topology), name: body.name, description: body.description }),
+    delete: async () => undefined, ...overrides,
+  }
+}
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+test("project graphs round-trip node IDs, display labels, numeric settings, positions, handles and viewport", () => {
+  const { nodes, edges } = initial()
+  const viewport = { x: 135.5, y: -68.25, zoom: 1.75 }
+  const stored = serializeProjectGraph(nodes, edges, viewport)
+  assert.equal(stored.nodes[0].name, "worker-01")
+  assert.equal(stored.nodes[0].label, "Display name")
+  assert.equal(stored.nodes[0].properties.cpu, "4")
+  const restored = restoreProjectGraph(JSON.parse(JSON.stringify(stored)))
+  assert.deepEqual(restored.nodes.map((node) => node.id), nodes.map((node) => node.id))
+  assert.deepEqual(restored.nodes[0].position, nodes[0].position)
+  assert.equal(restored.nodes[0].data.config.cpu, 4)
+  assert.equal(restored.nodes[0].data.config.custom, "preserved")
+  assert.deepEqual(restored.nodes[0].data.labels, { pool: "production" })
+  assert.equal(restored.edges[0].sourceHandle, "out")
+  assert.deepEqual(restored.viewport, viewport)
+  assert.deepEqual(serializeProjectGraph(restored.nodes, restored.edges, restored.viewport), stored)
+})
+
+test("legacy graphs get deterministic positions/defaults; null topology opens an empty graph", () => {
+  const legacy = { nodes: [{ id: "old", type: "worker", name: "legacy-host", ip: "10.1.0.1" }], edges: [] }
+  const first = restoreProjectGraph(legacy)
+  assert.deepEqual(first, restoreProjectGraph(legacy))
+  assert.equal(first.nodes[0].data.config.hostname, "legacy-host")
+  assert.equal(first.nodes[0].data.config.ip, "10.1.0.1")
+  assert.equal(first.nodes[0].data.status, "idle")
+  assert.deepEqual(restoreProjectGraph(null), { nodes: [], edges: [] })
+})
+
+test("invalid or ambiguous saved graphs are rejected before replacing the current workspace", async () => {
+  for (const topology of [
+    {}, { nodes: null, edges: [] },
+    { nodes: [{ id: "x", type: { toString: () => "worker" }, name: "x" }], edges: [] },
+    { nodes: [{ id: "x", type: "worker", name: "x", labels: { pool: 123 } }], edges: [] },
+    { nodes: [{ id: "x", type: "worker", name: "x", labels: ["wrong"] }], edges: [] },
+    { nodes: [{ id: "x", type: "unsupported", name: "x" }], edges: [] },
+    { nodes: [{ id: "x", type: "worker", name: "x", position: { x: NaN, y: 0 } }], edges: [] },
+    { nodes: [{ id: "x", type: "worker", name: "x" }, { id: "x", type: "worker", name: "duplicate" }], edges: [] },
+    { nodes: [{ id: "x", type: "worker", name: "x" }], edges: [{ id: "e", source: "x", target: "missing" }] },
+  ]) {
+    assert.throws(() => restoreProjectGraph(topology), /invalid/)
+    const workspace = new ProjectWorkspace(user, "editor", initial(), { api: fakeAPI({ get: async () => project(topology) }), storage: storage() })
+    const before = workspace.getSnapshot().nodes
+    assert.equal(await workspace.openProject(id), false)
+    assert.equal(workspace.getSnapshot().nodes, before)
+    assert.equal(workspace.getSnapshot().project, null)
+  }
+})
+
+test("dirty tracking ignores selection, measurement and execution state but includes graph and metadata edits", () => {
+  const { nodes, edges } = initial()
+  const original = projectFingerprint("Name", "", nodes, edges)
+  const runtime = nodes.map((node) => ({ ...node, selected: true, width: 224, measured: { width: 224, height: 110 }, data: { ...node.data, status: "ready" } }))
+  assert.equal(projectFingerprint("Name", "", runtime, edges.map((edge) => ({ ...edge, selected: true, className: "edge-animated" }))), original)
+  assert.notEqual(projectFingerprint("Changed", "", nodes, edges), original)
+  assert.notEqual(projectFingerprint("Name", "description", nodes, edges), original)
+  assert.notEqual(projectFingerprint("Name", "", nodes.map((node) => ({ ...node, position: { x: 999, y: 1 } })), edges), original)
+})
+
+test("UI project lifecycle creates, updates, opens, lists and deletes through the API", async () => {
+  const savedSelection = storage()
+  const calls = []
+  const api = fakeAPI({
+    create: async (body) => { calls.push(["create", body]); return { ...project(body.topology), name: body.name, description: body.description } },
+    update: async (projectId, body) => { calls.push(["update", projectId, body]); return { ...project(body.topology), name: body.name, description: body.description } },
+    delete: async (projectId) => { calls.push(["delete", projectId]) },
+  })
+  const workspace = new ProjectWorkspace(user, "editor", initial(), { api, storage: savedSelection })
+  workspace.setName("  My project  ")
+  workspace.setDescription("My description")
+  workspace.setViewport({ x: 20, y: 30, zoom: 0.8 })
+  assert.equal(workspace.isDirty(), true)
+  assert.equal(await workspace.save(), true)
+  assert.equal(calls[0][0], "create")
+  assert.equal(calls[0][1].name, "My project")
+  assert.deepEqual(calls[0][1].topology.viewport, { x: 20, y: 30, zoom: 0.8 })
+  assert.equal(savedSelection.getItem(key), id)
+  assert.equal(workspace.isDirty(), false)
+  workspace.setDescription("")
+  assert.equal(await workspace.save(), true)
+  assert.equal(calls[1][0], "update")
+  assert.equal(calls[1][2].description, "")
+  assert.equal(await workspace.loadList(), true)
+  assert.equal(workspace.getSnapshot().projects.length, 1)
+  assert.equal(await workspace.openProject(id), true)
+  assert.equal(workspace.getSnapshot().name, "Saved")
+  assert.equal(workspace.isDirty(), false)
+  assert.equal(await workspace.deleteProject(id), true)
+  assert.deepEqual(workspace.getSnapshot().nodes, [])
+  assert.equal(workspace.getSnapshot().project, null)
+  assert.equal(savedSelection.getItem(key), null)
+})
+
+test("refresh restores only the active project belonging to the current user; missing projects clear selection", async () => {
+  const savedSelection = storage()
+  savedSelection.setItem(key, id)
+  const requested = []
+  const workspace = new ProjectWorkspace(user, "viewer", initial(), { storage: savedSelection, api: fakeAPI({ get: async (value) => { requested.push(value); return project() } }) })
+  assert.equal(await workspace.initialize(), true)
+  assert.deepEqual(requested, [id])
+  assert.equal(workspace.getSnapshot().project.id, id)
+  const other = new ProjectWorkspace("another-user", "viewer", initial(), { storage: savedSelection, api: fakeAPI({ get: async () => { throw new Error("cross-user restore") } }) })
+  assert.equal(await other.initialize(), true)
+  assert.equal(other.getSnapshot().project, null)
+  const missing = new ProjectWorkspace(user, "viewer", initial(), { storage: savedSelection, api: fakeAPI({ get: async () => { throw new ApiError("Project not found", 404, "not_found", "request-id") } }) })
+  assert.equal(await missing.initialize(), false)
+  assert.equal(savedSelection.getItem(key), null)
+})
+
+test("failed saves and deletes preserve unsaved changes, the active project and a useful error", async () => {
+  const savedSelection = storage()
+  const failure = new ApiError("Service unavailable", 502, "upstream_unavailable", "trace-id")
+  const workspace = new ProjectWorkspace(user, "editor", initial(), {
+    storage: savedSelection, api: fakeAPI({ update: async () => { throw failure }, delete: async () => { throw failure } }),
+  })
+  await workspace.openProject(id)
+  workspace.setName("Edited")
+  const nodes = workspace.getSnapshot().nodes
+  assert.equal(await workspace.save(), false)
+  assert.equal(workspace.isDirty(), true)
+  assert.equal(workspace.getSnapshot().nodes, nodes)
+  assert.match(workspace.getSnapshot().error, /trace-id/)
+  assert.equal(await workspace.deleteProject(id), false)
+  assert.equal(workspace.getSnapshot().project.id, id)
+  assert.equal(savedSelection.getItem(key), id)
+})
+
+test("an older save response never overwrites edits made while it was in flight; duplicate submissions are blocked", async () => {
+  const completion = deferred()
+  let submitted
+  let count = 0
+  const workspace = new ProjectWorkspace(user, "editor", initial(), {
+    storage: storage(), api: fakeAPI({ create: async (body) => { submitted = body; count++; return completion.promise } }),
+  })
+  workspace.setName("First")
+  const saving = workspace.save()
+  assert.equal(await workspace.save(), false)
+  workspace.setName("Second")
+  workspace.setNodes((nodes) => nodes.map((node) => ({ ...node, position: { x: 50, y: 60 } })))
+  completion.resolve({ ...project(submitted.topology), name: submitted.name })
+  assert.equal(await saving, true)
+  assert.equal(count, 1)
+  assert.equal(workspace.getSnapshot().name, "Second")
+  assert.deepEqual(workspace.getSnapshot().nodes[0].position, { x: 50, y: 60 })
+  assert.equal(workspace.isDirty(), true)
+})
+
+test("late project responses after logout/unmount are ignored and requests are canceled", async () => {
+  const completion = deferred()
+  let signal
+  const workspace = new ProjectWorkspace(user, "editor", initial(), {
+    storage: storage(), api: fakeAPI({ get: async (_id, options) => { signal = options.signal; return completion.promise } }),
+  })
+  const opening = workspace.openProject(id)
+  workspace.dispose()
+  assert.equal(signal.aborted, true)
+  completion.resolve(project())
+  assert.equal(await opening, false)
+  assert.equal(workspace.getSnapshot().project, null)
+})
+
+test("repeat initialization ignores the first canceled restore and accepts only the newest result", async () => {
+  const savedSelection = storage()
+  savedSelection.setItem(key, id)
+  const first = deferred()
+  const second = deferred()
+  let count = 0
+  const workspace = new ProjectWorkspace(user, "editor", initial(), {
+    storage: savedSelection, api: fakeAPI({ get: async () => (++count === 1 ? first.promise : second.promise) }),
+  })
+  const oldRestore = workspace.initialize()
+  const newRestore = workspace.initialize()
+  second.resolve({ ...project(), name: "Newest" })
+  assert.equal(await newRestore, true)
+  first.resolve({ ...project(), name: "Old" })
+  assert.equal(await oldRestore, false)
+  assert.equal(workspace.getSnapshot().name, "Newest")
+})
+
+test("viewers cannot submit writes; invalid names are rejected before a request", async () => {
+  let writes = 0
+  const api = fakeAPI({ create: async () => { writes++; return project() }, delete: async () => { writes++ } })
+  const viewer = new ProjectWorkspace(user, "viewer", initial(), { storage: storage(), api })
+  assert.equal(await viewer.save(), false)
+  assert.equal(await viewer.deleteProject(id), false)
+  const editor = new ProjectWorkspace(user, "editor", initial(), { storage: storage(), api })
+  editor.setName(" ")
+  assert.equal(await editor.save(), false)
+  assert.equal(writes, 0)
+})
+
+test("unavailable browser storage does not prevent server-side project persistence", async () => {
+  const blocked = { getItem: () => { throw new Error("blocked") }, setItem: () => { throw new Error("blocked") }, removeItem: () => { throw new Error("blocked") } }
+  const workspace = new ProjectWorkspace(user, "editor", initial(), { storage: blocked, api: fakeAPI() })
+  assert.equal(await workspace.initialize(), true)
+  assert.equal(await workspace.save(), true)
+  assert.equal(workspace.getSnapshot().project.id, id)
+})

@@ -29,14 +29,16 @@ interface TopbarProps {
   onApply: () => void
   onClear: () => void
   onLoadTemplate: () => void
+  editingDisabled?: boolean
+  onLogout?: () => void
 }
 
-export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear, onLoadTemplate }: TopbarProps) {
+export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear, onLoadTemplate, editingDisabled = false, onLogout }: TopbarProps) {
   const { user, logout } = useAuth()
   const errors = issues.filter((i) => i.level === "error")
   const warnings = issues.filter((i) => i.level === "warning")
   const canWrite = user?.role === "editor" || user?.role === "admin"
-  const canApply = canWrite && nodeCount > 0 && errors.length === 0 && !running
+  const canApply = canWrite && nodeCount > 0 && errors.length === 0 && !running && !editingDisabled
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-sidebar px-4">
@@ -87,7 +89,8 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    onClick={logout}
+                    onClick={onLogout ?? logout}
+                    disabled={running}
                     aria-label="Sign out"
                     className="text-muted-foreground"
                   >
@@ -100,11 +103,11 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
             <div className="mx-1 hidden h-7 w-px bg-border sm:block" />
           </div>
         ) : null}
-        <Button variant="ghost" size="sm" onClick={onLoadTemplate} className="gap-1.5">
+        <Button variant="ghost" size="sm" onClick={onLoadTemplate} disabled={editingDisabled} className="gap-1.5">
           <LayoutTemplate className="size-4" />
           HA Template
         </Button>
-        <Button variant="ghost" size="sm" onClick={onClear} className="gap-1.5 text-muted-foreground">
+        <Button variant="ghost" size="sm" onClick={onClear} disabled={editingDisabled} className="gap-1.5 text-muted-foreground">
           <Trash2 className="size-4" />
           Clear
         </Button>

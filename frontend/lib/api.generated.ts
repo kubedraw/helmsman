@@ -200,11 +200,28 @@ export interface components {
         Role: "viewer" | "editor" | "admin";
         /** @enum {string} */
         NodeType: "control-plane" | "worker" | "etcd" | "load-balancer" | "cni" | "storage" | "ingress" | "registry" | "dns" | "monitoring";
+        Point: {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+        };
+        Viewport: {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            /** Format: double */
+            zoom: number;
+        };
         Node: {
             id: string;
             type: components["schemas"]["NodeType"];
             name: string;
             ip?: string;
+            /** @description Display label in the editor, distinct from the host name. */
+            label?: string;
+            position?: components["schemas"]["Point"];
             labels?: {
                 [key: string]: string;
             };
@@ -216,10 +233,13 @@ export interface components {
             id: string;
             source: string;
             target: string;
+            source_handle?: string;
+            target_handle?: string;
         };
         Topology: {
             nodes: components["schemas"]["Node"][];
             edges: components["schemas"]["Edge"][];
+            viewport?: components["schemas"]["Viewport"];
         };
         FieldError: {
             field: string;
@@ -345,6 +365,7 @@ export interface components {
         StoredTopology: {
             nodes: components["schemas"]["Node"][];
             edges: components["schemas"]["Edge"][];
+            viewport?: components["schemas"]["Viewport"];
         } | null;
     };
     responses: {

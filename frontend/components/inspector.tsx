@@ -16,13 +16,14 @@ import {
 import { Trash2, SlidersHorizontal, MousePointerClick } from "lucide-react"
 
 interface InspectorProps {
+  disabled?: boolean
   node: FlowNode | null
   onChange: (nodeId: string, key: string, value: string | number) => void
   onRename: (nodeId: string, label: string) => void
   onDelete: (nodeId: string) => void
 }
 
-export function Inspector({ node, onChange, onRename, onDelete }: InspectorProps) {
+export function Inspector({ node, onChange, onRename, onDelete, disabled = false }: InspectorProps) {
   return (
     <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-sidebar">
       <div className="flex items-center gap-2.5 border-b border-border px-4 py-3.5">
@@ -46,14 +47,14 @@ export function Inspector({ node, onChange, onRename, onDelete }: InspectorProps
         </div>
       ) : (
         <ScrollArea className="flex-1">
-          <InspectorBody node={node} onChange={onChange} onRename={onRename} onDelete={onDelete} />
+          <InspectorBody disabled={disabled} node={node} onChange={onChange} onRename={onRename} onDelete={onDelete} />
         </ScrollArea>
       )}
     </aside>
   )
 }
 
-function InspectorBody({ node, onChange, onRename, onDelete }: { node: FlowNode } & Omit<InspectorProps, "node">) {
+function InspectorBody({ node, onChange, onRename, onDelete, disabled = false }: { node: FlowNode } & Omit<InspectorProps, "node">) {
   const spec = CATALOG_BY_KIND[node.data.kind]
   const accent = ACCENT_VAR[spec.accent]
   const Icon = spec.icon
@@ -79,6 +80,7 @@ function InspectorBody({ node, onChange, onRename, onDelete }: { node: FlowNode 
         </Label>
         <Input
           id="node-label"
+          disabled={disabled}
           value={node.data.label}
           onChange={(e) => onRename(node.id, e.target.value)}
           className="h-9"
@@ -92,7 +94,7 @@ function InspectorBody({ node, onChange, onRename, onDelete }: { node: FlowNode 
             <div key={field.key} className="flex flex-col gap-1.5">
               <Label className="text-xs text-muted-foreground">{field.label}</Label>
               {field.type === "select" ? (
-                <Select value={String(value)} onValueChange={(v) => onChange(node.id, field.key, String(v ?? ""))}>
+                <Select disabled={disabled} value={String(value)} onValueChange={(v) => onChange(node.id, field.key, String(v ?? ""))}>
                   <SelectTrigger className="h-9 w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -106,6 +108,7 @@ function InspectorBody({ node, onChange, onRename, onDelete }: { node: FlowNode 
                 </Select>
               ) : (
                 <Input
+                  disabled={disabled}
                   type={field.type}
                   value={String(value)}
                   onChange={(e) =>
@@ -122,6 +125,7 @@ function InspectorBody({ node, onChange, onRename, onDelete }: { node: FlowNode 
 
       <Button
         variant="outline"
+        disabled={disabled}
         onClick={() => onDelete(node.id)}
         className="mt-1 w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
       >

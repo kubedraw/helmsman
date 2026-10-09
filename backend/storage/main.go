@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
+	"github.com/kubedraw/helmsman/backend/shared/migrations"
 	"github.com/kubedraw/helmsman/backend/storage/handler"
 	"github.com/kubedraw/helmsman/backend/storage/repository"
 
@@ -47,6 +49,11 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("Connected to PostgreSQL")
+	if err := migrations.Apply(context.Background(), db); err != nil {
+		log.Error("Database migration failed", "error", err)
+		os.Exit(1)
+	}
+	log.Info("Database schema is up to date")
 
 	projectRepo := repository.NewProjectRepository(db)
 	projectHandler := handler.NewProjectHandler(projectRepo)

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -9,8 +9,11 @@ import {
   Controls,
   MiniMap,
   addEdge,
-  useNodesState,
-  useEdgesState,
+  applyNodeChanges,
+  applyEdgeChanges,
+  useNodesInitialized,
+  type NodeChange,
+  type EdgeChange,
   type Connection,
   type Edge,
   type NodeTypes,
@@ -22,6 +25,11 @@ import { K8sNode } from "@/components/k8s-node"
 import { Palette } from "@/components/palette"
 import { Inspector } from "@/components/inspector"
 import { Topbar } from "@/components/topbar"
+import { ProjectBar } from "@/components/project-bar"
+import { DialogBox } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
+import { ProjectWorkspace } from "@/lib/project-workspace"
+import type { AuthUser } from "@/lib/auth"
 import { ApplyConsole, type LogLine } from "@/components/apply-console"
 import { CATALOG_BY_KIND, ACCENT_VAR, type ComponentSpec, type NodeKind } from "@/lib/catalog"
 import {
@@ -36,8 +44,7 @@ import { generateFromTopology, toBackendTopology, validateTopologyRemote } from 
 
 const nodeTypes: NodeTypes = { k8s: K8sNode }
 
-let idCounter = 1
-const nextId = () => `n${idCounter++}`
+const nextId = () => crypto.randomUUID()
 
 function buildNode(spec: ComponentSpec, position: { x: number; y: number }): FlowNode {
   const config: Record<string, string | number> = {}
@@ -74,16 +81,52 @@ const initialEdges: Edge[] = [
   { id: "e4", source: initialNodes[4].id, target: initialNodes[1].id, ...edgeStyle("var(--primary)") },
 ]
 
-function DesignerInner() {
-  const { user } = useAuth()
-  const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(initialNodes)
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
+function DesignerInner({ user }: { user: AuthUser }) {
+  const { logout } = useAuth()
+  const [workspace] = useState(() => new ProjectWorkspace(user.id, user.role, { nodes: initialNodes, edges: initialEdges }))
+  const projectState = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot, workspace.getSnapshot)
+  const { nodes, edges } = projectState
+  const { setNodes, setEdges } = workspace
+  const dirty = workspace.isDirty()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [consoleOpen, setConsoleOpen] = useState(false)
+  const [pendingChange, setPendingChange] = useState<"clear" | "template" | "logout" | null>(null)
+  const canEdit = workspace.canWrite && !running && projectState.operation === null
+  const nodesInitialized = useNodesInitialized()
+  const restoredView = useRef(-1)
   const [logs, setLogs] = useState<LogLine[]>([])
   const wrapperRef = useRef<HTMLDivElement>(null)
   const rfRef = useRef<ReactFlowInstance<FlowNode, Edge> | null>(null)
+
+  useEffect(() => {
+    void workspace.initialize()
+    return workspace.dispose
+  }, [workspace])
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = "" }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [dirty])
+
+  useEffect(() => {
+    if (!rfRef.current || restoredView.current === projectState.viewRevision ||
+        (!nodesInitialized && nodes.length > 0)) return
+    restoredView.current = projectState.viewRevision
+    if (projectState.restoreViewport) void rfRef.current.setViewport(projectState.restoreViewport)
+    else if (nodes.length === 0) void rfRef.current.setViewport({ x: 0, y: 0, zoom: 1 })
+    else void rfRef.current.fitView({ padding: 0.25 })
+  }, [nodesInitialized, nodes.length, projectState.viewRevision, projectState.restoreViewport])
+
+  const onNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
+    setNodes((current) => applyNodeChanges(changes.filter((change) =>
+      canEdit || change.type === "select" || change.type === "dimensions"), current))
+  }, [canEdit, setNodes])
+  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
+    setEdges((current) => applyEdgeChanges(changes.filter((change) => canEdit || change.type === "select"), current))
+  }, [canEdit, setEdges])
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId])
   const issues = useMemo(() => validateTopology(nodes, edges), [nodes, edges])
@@ -92,15 +135,17 @@ function DesignerInner() {
 
   const onConnect = useCallback(
     (conn: Connection) => {
+      if (!canEdit) return
       const src = nodes.find((n) => n.id === conn.source)
       const color = src ? ACCENT_VAR[CATALOG_BY_KIND[src.data.kind].accent] : "var(--primary)"
       setEdges((eds) => addEdge({ ...conn, ...edgeStyle(color) }, eds))
     },
-    [nodes, setEdges],
+    [nodes, setEdges, canEdit],
   )
 
   const addSpec = useCallback(
     (spec: ComponentSpec, position?: { x: number; y: number }) => {
+      if (!canEdit) return
       const pos = position ?? {
         x: 360 + Math.random() * 200,
         y: 120 + Math.random() * 200,
@@ -109,14 +154,14 @@ function DesignerInner() {
       setNodes((nds) => [...nds, node])
       setSelectedId(node.id)
     },
-    [setNodes],
+    [setNodes, canEdit],
   )
 
   const onDrop = useCallback(
     (event: React.DragEvent) => {
       event.preventDefault()
       const kind = event.dataTransfer.getData("application/k8s-kind") as NodeKind
-      if (!kind || !rfRef.current) return
+      if (!kind || !Object.hasOwn(CATALOG_BY_KIND, kind) || !rfRef.current) return
       const position = rfRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY })
       addSpec(CATALOG_BY_KIND[kind], position)
     },
@@ -125,27 +170,30 @@ function DesignerInner() {
 
   const onConfigChange = useCallback(
     (nodeId: string, key: string, value: string | number) => {
+      if (!canEdit) return
       setNodes((nds) =>
         nds.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, config: { ...n.data.config, [key]: value } } } : n)),
       )
     },
-    [setNodes],
+    [setNodes, canEdit],
   )
 
   const onRename = useCallback(
     (nodeId: string, label: string) => {
+      if (!canEdit) return
       setNodes((nds) => nds.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, label } } : n)))
     },
-    [setNodes],
+    [setNodes, canEdit],
   )
 
   const onDelete = useCallback(
     (nodeId: string) => {
+      if (!canEdit) return
       setNodes((nds) => nds.filter((n) => n.id !== nodeId))
       setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId))
       setSelectedId((cur) => (cur === nodeId ? null : cur))
     },
-    [setNodes, setEdges],
+    [setNodes, setEdges, canEdit],
   )
 
   const setStatus = useCallback(
@@ -254,7 +302,6 @@ function DesignerInner() {
   }, [setNodes, setEdges])
 
   const onLoadTemplate = useCallback(() => {
-    idCounter = 1
     const lb = buildNode(CATALOG_BY_KIND["load-balancer"], { x: 60, y: 240 })
     const cp1 = buildNode(CATALOG_BY_KIND["control-plane"], { x: 340, y: 80 })
     const cp2 = buildNode(CATALOG_BY_KIND["control-plane"], { x: 340, y: 360 })
@@ -295,11 +342,14 @@ function DesignerInner() {
         issues={issues}
         running={running}
         onApply={onApply}
-        onClear={onClear}
-        onLoadTemplate={onLoadTemplate}
+        editingDisabled={!canEdit}
+        onLogout={() => { if (workspace.isDirty()) setPendingChange("logout"); else logout() }}
+        onClear={() => { if (workspace.isDirty()) setPendingChange("clear"); else onClear() }}
+        onLoadTemplate={() => { if (workspace.isDirty()) setPendingChange("template"); else onLoadTemplate() }}
       />
+      <ProjectBar workspace={workspace} state={projectState} dirty={dirty} locked={running} />
       <div className="flex min-h-0 flex-1">
-        <Palette onAdd={(spec) => addSpec(spec)} />
+        <Palette onAdd={(spec) => addSpec(spec)} disabled={!canEdit} />
 
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative min-h-0 flex-1" ref={wrapperRef}>
@@ -310,6 +360,13 @@ function DesignerInner() {
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              nodesDraggable={canEdit}
+              nodesConnectable={canEdit}
+              edgesReconnectable={canEdit}
+              deleteKeyCode={canEdit ? ["Backspace", "Delete"] : null}
+              onMoveEnd={(_event, viewport) => workspace.setViewport(viewport)}
+              minZoom={0.01}
+              maxZoom={10}
               onInit={(inst) => (rfRef.current = inst)}
               onDrop={onDrop}
               onDragOver={(e) => {
@@ -348,16 +405,28 @@ function DesignerInner() {
           />
         </div>
 
-        <Inspector node={selectedNode} onChange={onConfigChange} onRename={onRename} onDelete={onDelete} />
+        <Inspector node={selectedNode} onChange={onConfigChange} onRename={onRename} onDelete={onDelete} disabled={!canEdit} />
       </div>
+      <DialogBox open={pendingChange !== null} onOpenChange={(open) => { if (!open) setPendingChange(null) }}
+        title="Discard unsaved changes?" description="Your changes have not been saved. Save the project first if you want to keep them.">
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setPendingChange(null)}>Cancel</Button>
+          <Button onClick={() => {
+            if (pendingChange === "clear") onClear()
+            else if (pendingChange === "template") onLoadTemplate()
+            else if (pendingChange === "logout") logout()
+            setPendingChange(null)
+          }}>Discard and continue</Button>
+        </div>
+      </DialogBox>
     </div>
   )
 }
 
-export function Designer() {
+export function Designer({ user }: { user: AuthUser }) {
   return (
     <ReactFlowProvider>
-      <DesignerInner />
+      <DesignerInner user={user} />
     </ReactFlowProvider>
   )
 }

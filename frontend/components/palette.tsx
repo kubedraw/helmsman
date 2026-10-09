@@ -13,7 +13,7 @@ import { Boxes } from "lucide-react"
 
 const CATEGORY_ORDER: NodeCategory[] = ["compute", "networking", "storage", "platform"]
 
-export function Palette({ onAdd }: { onAdd: (spec: ComponentSpec) => void }) {
+export function Palette({ onAdd, disabled = false }: { onAdd: (spec: ComponentSpec) => void; disabled?: boolean }) {
   return (
     <aside className="flex h-full w-[264px] shrink-0 flex-col border-r border-border bg-sidebar">
       <div className="flex items-center gap-2.5 border-b border-border px-4 py-3.5">
@@ -41,7 +41,8 @@ export function Palette({ onAdd }: { onAdd: (spec: ComponentSpec) => void }) {
                     <button
                       key={spec.kind}
                       onClick={() => onAdd(spec)}
-                      draggable
+                      disabled={disabled}
+                      draggable={!disabled}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("application/k8s-kind", spec.kind)
                         e.dataTransfer.effectAllowed = "move"

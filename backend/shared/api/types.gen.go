@@ -109,9 +109,11 @@ type CreateProjectRequest struct {
 
 // Edge defines model for Edge.
 type Edge struct {
-	ID     string `json:"id"`
-	Source string `json:"source"`
-	Target string `json:"target"`
+	ID           string  `json:"id"`
+	Source       string  `json:"source"`
+	SourceHandle *string `json:"source_handle,omitempty"`
+	Target       string  `json:"target"`
+	TargetHandle *string `json:"target_handle,omitempty"`
 }
 
 // ErrorCode defines model for ErrorCode.
@@ -178,16 +180,26 @@ type LoginResponse struct {
 
 // Node defines model for Node.
 type Node struct {
-	ID         string            `json:"id"`
-	IP         string            `json:"ip,omitempty"`
+	ID string `json:"id"`
+	IP string `json:"ip,omitempty"`
+
+	// Label Display label in the editor, distinct from the host name.
+	Label      *string           `json:"label,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
 	Name       string            `json:"name"`
+	Position   *Point            `json:"position,omitempty"`
 	Properties map[string]string `json:"properties,omitempty"`
 	Type       NodeType          `json:"type"`
 }
 
 // NodeType defines model for NodeType.
 type NodeType string
+
+// Point defines model for Point.
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
 
 // Project defines model for Project.
 type Project struct {
@@ -225,8 +237,9 @@ type StoredTopology = json.RawMessage
 
 // Topology defines model for Topology.
 type Topology struct {
-	Edges []Edge `json:"edges"`
-	Nodes []Node `json:"nodes"`
+	Edges    []Edge    `json:"edges"`
+	Nodes    []Node    `json:"nodes"`
+	Viewport *Viewport `json:"viewport,omitempty"`
 }
 
 // UpdateProjectRequest Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph.
@@ -245,6 +258,13 @@ type ValidateRequest struct {
 type ValidateResponse struct {
 	Errors []FieldError `json:"errors"`
 	Valid  bool         `json:"valid"`
+}
+
+// Viewport defines model for Viewport.
+type Viewport struct {
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	Zoom float64 `json:"zoom"`
 }
 
 // Error defines model for Error.
