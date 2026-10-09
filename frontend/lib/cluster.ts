@@ -64,7 +64,7 @@ export interface CommandStep {
   commands: string[]
 }
 
-export function generateCommands(nodes: FlowNode[], _edges: Edge[]): CommandStep[] {
+export function generateCommands(nodes: FlowNode[]): CommandStep[] {
   const steps: CommandStep[] = []
   const controlPlanes = nodes.filter((n) => n.data.kind === "control-plane")
   const workers = nodes.filter((n) => n.data.kind === "worker")

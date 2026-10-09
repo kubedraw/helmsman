@@ -1,5 +1,6 @@
 const TOKEN_KEY = "helmsman_token"
 export const AUTH_CLEARED_EVENT = "helmsman:auth-cleared"
+export const AUTH_CHANGED_EVENT = "helmsman:auth-changed"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api"
 
@@ -35,8 +36,29 @@ export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
 }
 
+// A distinct server snapshot keeps hydration in the loading state.
+export function getServerToken(): undefined {
+  return undefined
+}
+
+export function subscribeToken(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {}
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === TOKEN_KEY || event.key === null) onChange()
+  }
+  window.addEventListener(AUTH_CHANGED_EVENT, onChange)
+  window.addEventListener(AUTH_CLEARED_EVENT, onChange)
+  window.addEventListener("storage", onStorage)
+  return () => {
+    window.removeEventListener(AUTH_CHANGED_EVENT, onChange)
+    window.removeEventListener(AUTH_CLEARED_EVENT, onChange)
+    window.removeEventListener("storage", onStorage)
+  }
+}
+
 export function setToken(token: string) {
   localStorage.setItem(TOKEN_KEY, token)
+  window.dispatchEvent(new Event(AUTH_CHANGED_EVENT))
 }
 
 export function clearToken() {

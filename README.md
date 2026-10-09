@@ -62,8 +62,28 @@ Executor принимает только editor/admin и использует с
 
 ## Проверки
 
-В каждом модуле `backend/*`: `go test -race ./...` и `go vet ./...`. В `frontend`: `pnpm exec tsc --noEmit`. Для Compose: `docker compose -f deployments/docker-compose/docker-compose.yml config --quiet`.
+Проверки запускаются из корня репозитория в Git Bash. Требуются Node.js 24 и pnpm 11.20.0:
 
-DB_PASSWORD: минимум 16 байт. Тесты frontend-сессии: `pnpm test:auth` (Node.js 24). Для проверки типов без изменения tracked-кэша: `pnpm exec tsc --noEmit --incremental false`.
+```bash
+pnpm --dir frontend install --frozen-lockfile
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Lint проверяет весь frontend; ошибки и предупреждения останавливают команду. TypeScript проверяется отдельно и при production-сборке Next.js. Проверка типов не изменяет tracked-кэш компилятора. Тесты проверяют клиентскую сессию, отказ lint при ошибках/предупреждениях, отказ сборки при ошибке типов и остановку backend-проверок при сбое любого модуля. Они создают временные проекты без изменения исходников приложения; для тестов CI нужен Bash.
+
+Backend-проверки во всех модулях:
+
+```bash
+bash scripts/check-backend.sh build
+bash scripts/check-backend.sh test
+bash scripts/check-backend.sh vet
+```
+
+Режим test запускает go test -v -race ./...; race detector требует CGO и C-компилятор. В CI эти команды выполняются на Ubuntu с Go 1.22. Отдельная frontend-задача устанавливает зависимости по frozen lockfile и запускает lint, typecheck, тесты и сборку. Ошибки проверок завершают задачу с ненулевым кодом.
+
+Для Compose: docker compose -f deployments/docker-compose/docker-compose.yml config --quiet. DB_PASSWORD должен содержать минимум 16 байт. Только тесты сессии: pnpm --dir frontend test:auth.
 
 План дальнейшей разработки: [docs/development-plan.md](docs/development-plan.md).

@@ -2,47 +2,55 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main, develop]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   test:
     runs-on: ubuntu-latest
-
+    defaults:
+      run:
+        shell: bash
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache-dependency-path: backend/**/go.sum
+      - name: Build all services
+        run: bash scripts/check-backend.sh build
+      - name: Run tests
+        run: bash scripts/check-backend.sh test
+      - name: Vet all services
+        run: bash scripts/check-backend.sh vet
 
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: '1.22'
-
-    - name: Build all services
-      run: |
-        for dir in backend/*/; do
-          if [ -f "$dir/go.mod" ]; then
-            echo "Building $dir..."
-            (cd "$dir" && go build ./...)
-          fi
-        done
-
-    - name: Run tests
-      run: |
-        for dir in backend/*/; do
-          if [ -f "$dir/go.mod" ]; then
-            echo "Testing $dir..."
-            (cd "$dir" && go test -v -race ./... || true)
-          fi
-        done
-
-    - name: Lint
-      run: |
-        for dir in backend/*/; do
-          if [ -f "$dir/go.mod" ]; then
-            echo "Linting $dir..."
-            (cd "$dir" && go vet ./...)
-          fi
-        done
-# Test: CI is alive
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: frontend
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Check TypeScript
+        run: pnpm typecheck
+      - name: Run tests
+        run: pnpm test
+      - name: Build
+        run: pnpm build
