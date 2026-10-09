@@ -4,21 +4,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/topology/model"
 )
 
-type ValidationError struct {
-	Field   string `json:"field"`
-	Message string `json:"message"`
-}
-
-type ValidationResult struct {
-	Valid  bool               `json:"valid"`
-	Errors []ValidationError  `json:"errors"`
-}
+type ValidationError = api.FieldError
+type ValidationResult = api.ValidateResponse
 
 func Validate(topology *model.Topology) ValidationResult {
-	var errors []ValidationError
+	errors := make([]ValidationError, 0)
 
 	// 1. Проверка: есть хотя бы одна control-plane
 	cpCount := 0

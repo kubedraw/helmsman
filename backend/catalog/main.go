@@ -41,14 +41,11 @@ func main() {
 func newRouter(cfg *config.Config) http.Handler {
 	catalogHandler := handler.NewCatalogHandler()
 
-	mux := http.NewServeMux()
+	mux := httpx.NewRouter()
 
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok","service":"catalog"}`))
-	})
+	mux.HandleFunc("GET /health", httpx.HealthHandler("catalog"))
 
-	mux.Handle("GET /catalog", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(catalogHandler.GetCatalog)))
+	mux.Handle("GET /api/v1/catalog", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(catalogHandler.GetCatalog)))
 
 	return mux
 }

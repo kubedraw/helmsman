@@ -181,7 +181,7 @@ func TestAuthSpecificLimitAndRequestID(t *testing.T) {
 		w.WriteHeader(204)
 	}))
 	for i := 0; i < 6; i++ {
-		r := httptest.NewRequest("POST", "/auth/login", nil)
+		r := httptest.NewRequest("POST", "/api/v1/auth/login", nil)
 		r.RemoteAddr = "192.0.2.1:3000"
 		w := httptest.NewRecorder()
 		endpoint.ServeHTTP(w, r)
@@ -189,7 +189,7 @@ func TestAuthSpecificLimitAndRequestID(t *testing.T) {
 			t.Fatal("auth burst not enforced")
 		}
 	}
-	r := httptest.NewRequest("GET", "/projects", nil)
+	r := httptest.NewRequest("GET", "/api/v1/projects", nil)
 	r.RemoteAddr = "192.0.2.1:3000"
 	w := httptest.NewRecorder()
 	endpoint.ServeHTTP(w, r)

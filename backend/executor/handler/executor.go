@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	executorssh "github.com/kubedraw/helmsman/backend/executor/ssh"
+	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
@@ -30,13 +31,7 @@ func NewExecutorHandler(callback ssh.HostKeyCallback) *ExecutorHandler {
 	}
 }
 
-type ApplyRequest struct {
-	Host    string `json:"host"`
-	Port    int    `json:"port"`
-	User    string `json:"user"`
-	Key     string `json:"key"`
-	Command string `json:"command"`
-}
+type ApplyRequest = api.ApplyRequest
 
 func validHost(host string) bool {
 	if net.ParseIP(host) != nil {
@@ -92,18 +87,16 @@ func (h *ExecutorHandler) Apply(w http.ResponseWriter, r *http.Request) {
 			message = "SSH command output exceeded limit"
 		}
 		// Raw SSH errors and private keys must never appear in responses or application logs.
-		writeJSON(w, status, map[string]interface{}{"error": message, "stdout": stdout, "stderr": stderr})
+		httpx.WriteError(w, status, message)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "stdout": stdout, "stderr": stderr})
+	httpx.WriteJSON(w, http.StatusOK, api.ApplyResponse{Status: api.Success, Stdout: stdout, Stderr: stderr})
 }
 
 func (h *ExecutorHandler) Routes(cfg *config.Config) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "executor"})
-	})
+	mux := httpx.NewRouter()
+	mux.HandleFunc("GET /health", httpx.HealthHandler("executor"))
 	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
-	mux.Handle("POST /apply", protect(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(h.Apply))))
+	mux.Handle("POST /api/v1/apply", protect(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(h.Apply))))
 	return mux
 }

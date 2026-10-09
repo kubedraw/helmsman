@@ -1,0 +1,40 @@
+package api
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+func TestSpecificationAndSerializedDTOsAgree(t *testing.T) {
+	if _, err := Document(); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	id := "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
+	topology := Topology{Nodes: []Node{{ID: "cp", Type: ControlPlane, Name: "cp", Properties: map[string]string{"port": "6443"}}}, Edges: []Edge{}}
+	for name, value := range map[string]interface{}{
+		"RegisterResponse":     RegisterResponse{ID: id, Email: "user@example.com", Role: Viewer},
+		"LoginResponse":        LoginResponse{Token: "signed-token"},
+		"Project":              Project{ID: id, Name: "project", UserID: id, CreatedAt: now, UpdatedAt: now},
+		"CreateProjectRequest": CreateProjectRequest{Name: "project"},
+		"UpdateProjectRequest": UpdateProjectRequest{},
+		"Topology":             topology,
+		"ValidateResponse":     ValidateResponse{Valid: true, Errors: []FieldError{}},
+		"GenerateResponse":     GenerateResponse{},
+		"ApplyRequest":         ApplyRequest{Host: "host", User: "operator", Key: "private-key-placeholder", Command: "true"},
+		"ApplyResponse":        ApplyResponse{Status: Success},
+		"Catalog":              Catalog{KubernetesVersions: []KubernetesVersion{}, CNIs: []CNI{}, HelmCharts: []HelmChart{}},
+		"Health":               Health{Status: Ok},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = ValidateJSON(name, data); err != nil {
+				t.Fatalf("DTO drift: %s: %v", data, err)
+			}
+		})
+	}
+}

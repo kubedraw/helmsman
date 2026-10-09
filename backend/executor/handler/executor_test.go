@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/auth"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 )
@@ -39,7 +40,7 @@ func TestDirectExecutorAccessAndValidation(t *testing.T) {
 		{"editor", `{"host":"host","user":"root","key":"x","command":"true","known_hosts":"attacker"}`, 400},
 	} {
 		t.Run(tc.role+tc.body, func(t *testing.T) {
-			r := httptest.NewRequest("POST", "/apply", strings.NewReader(tc.body))
+			r := httptest.NewRequest("POST", "/api/v1/apply", strings.NewReader(tc.body))
 			if tc.role != "" {
 				token, err := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", tc.role, time.Hour)
 				if err != nil {
@@ -62,7 +63,7 @@ func TestDirectExecutorAccessAndValidation(t *testing.T) {
 		h.slots <- struct{}{}
 	}
 	w := httptest.NewRecorder()
-	h.Apply(w, httptest.NewRequest("POST", "/apply", strings.NewReader(validApply)))
+	h.Apply(w, httptest.NewRequest("POST", "/api/v1/apply", strings.NewReader(validApply)))
 	if w.Code != 429 || w.Header().Get("Retry-After") == "" {
 		t.Fatal("execution concurrency not limited")
 	}
@@ -70,12 +71,15 @@ func TestDirectExecutorAccessAndValidation(t *testing.T) {
 		<-h.slots
 	}
 	h.execute = func(context.Context, ApplyRequest) (string, string, error) {
-		return "", "", errors.New("private key secret in raw error")
+		return "private stdout secret", "private stderr secret", errors.New("private key secret in raw error")
 	}
 	w = httptest.NewRecorder()
-	h.Apply(w, httptest.NewRequest("POST", "/apply", strings.NewReader(validApply)))
-	if w.Code != 502 || strings.Contains(w.Body.String(), "private key secret") {
+	h.Apply(w, httptest.NewRequest("POST", "/api/v1/apply", strings.NewReader(validApply)))
+	if w.Code != 502 || strings.Contains(w.Body.String(), "private") {
 		t.Fatal("SSH details leaked")
+	}
+	if err := api.ValidateJSON("ErrorResponse", w.Body.Bytes()); err != nil {
+		t.Fatal(err)
 	}
 }
 

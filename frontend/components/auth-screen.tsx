@@ -156,7 +156,7 @@ export function AuthScreen() {
         </div>
 
         <p className="mt-5 text-center font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          JWT · /auth/login · /auth/register
+          Sign in to manage your projects
         </p>
       </div>
     </div>

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 )
@@ -99,7 +100,7 @@ func BodyLimitMiddleware(maxBytes int64) func(http.Handler) http.Handler {
 func Stack(cfg *config.Config, log *slog.Logger, mux http.Handler) http.Handler {
 	authLimit := RateLimitMiddleware(10, 5)(mux)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/auth/") {
+		if strings.HasPrefix(r.URL.Path, api.Prefix+"/auth/") {
 			authLimit.ServeHTTP(w, r)
 			return
 		}
@@ -108,6 +109,6 @@ func Stack(cfg *config.Config, log *slog.Logger, mux http.Handler) http.Handler 
 	var chain http.Handler = BodyLimitMiddleware(cfg.HTTPMaxBodyBytes)(handler)
 	chain = RateLimitMiddleware(cfg.HTTPRatePerMinute, cfg.HTTPRateBurst)(chain)
 	chain = LoggerMiddleware(log)(chain)
-	chain = RequestIDMiddleware()(chain)
-	return CORSMiddleware()(chain)
+	chain = CORSMiddleware()(chain)
+	return RequestIDMiddleware()(chain)
 }

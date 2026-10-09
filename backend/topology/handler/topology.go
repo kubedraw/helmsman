@@ -3,8 +3,8 @@ package handler
 import (
 	"net/http"
 
+	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
-	"github.com/kubedraw/helmsman/backend/topology/model"
 	"github.com/kubedraw/helmsman/backend/topology/validator"
 )
 
@@ -15,11 +15,9 @@ func NewTopologyHandler() *TopologyHandler {
 }
 
 // ValidateRequest — структура запроса на валидацию
-type ValidateRequest struct {
-	Topology model.Topology `json:"topology"`
-}
+type ValidateRequest = api.ValidateRequest
 
-// Validate — POST /validate
+// Validate — POST /api/v1/validate
 func (h *TopologyHandler) Validate(w http.ResponseWriter, r *http.Request) {
 	var req ValidateRequest
 	if !httpx.DecodeJSON(w, r, &req) {
@@ -27,12 +25,14 @@ func (h *TopologyHandler) Validate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result := validator.Validate(&req.Topology)
-	writeJSON(w, http.StatusOK, result)
+	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
-// Analyze — POST /analyze (пока заглушка, дальше добавим топологическую сортировку)
+// Analyze — POST /api/v1/analyze (пока заглушка, дальше добавим топологическую сортировку)
 func (h *TopologyHandler) Analyze(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message": "analyze endpoint (coming soon)",
-	})
+	var req api.ValidateRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	httpx.WriteError(w, http.StatusNotImplemented, "topology analysis is not implemented")
 }

@@ -41,14 +41,11 @@ func main() {
 func newRouter(cfg *config.Config) http.Handler {
 	provisionerHandler := handler.NewProvisionerHandler()
 
-	mux := http.NewServeMux()
+	mux := httpx.NewRouter()
 
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok","service":"provisioner"}`))
-	})
+	mux.HandleFunc("GET /health", httpx.HealthHandler("provisioner"))
 
-	mux.Handle("POST /generate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(provisionerHandler.Generate))))
+	mux.Handle("POST /api/v1/generate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(provisionerHandler.Generate))))
 
 	return mux
 }
