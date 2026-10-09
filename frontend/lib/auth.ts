@@ -1,35 +1,19 @@
+import type { components } from "./api.generated"
+import { requestJSON } from "./http.ts"
+
 const TOKEN_KEY = "helmsman_token"
 export const AUTH_CLEARED_EVENT = "helmsman:auth-cleared"
 export const AUTH_CHANGED_EVENT = "helmsman:auth-changed"
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api"
-
 export interface AuthUser {
   id: string
   email: string
-  role: "viewer" | "editor" | "admin"
+  role: components["schemas"]["Role"]
   expiresAt: number
 }
 
-export interface LoginResult {
-  token: string
-}
-
-export interface RegisterResult {
-  id: string
-  email: string
-  role: string
-}
-
-function parseError(text: string, fallback: string) {
-  try {
-    const data = JSON.parse(text) as { error?: string }
-    if (data.error) return data.error
-  } catch {
-    /* plain text */
-  }
-  return text.trim() || fallback
-}
+export type LoginResult = components["schemas"]["LoginResponse"]
+export type RegisterResult = components["schemas"]["RegisterResponse"]
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null
@@ -105,24 +89,16 @@ export function userFromToken(token: string): AuthUser | null {
   }
 }
 
-export async function loginRequest(email: string, password: string): Promise<LoginResult> {
-  const res = await fetch(`${API_BASE}/auth/login`, {
+export function loginRequest(email: string, password: string): Promise<LoginResult> {
+  return requestJSON<LoginResult>("/api/v1/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   })
-  const text = await res.text()
-  if (!res.ok) throw new Error(parseError(text, "Invalid credentials"))
-  return JSON.parse(text) as LoginResult
 }
 
-export async function registerRequest(email: string, password: string): Promise<RegisterResult> {
-  const res = await fetch(`${API_BASE}/auth/register`, {
+export function registerRequest(email: string, password: string): Promise<RegisterResult> {
+  return requestJSON<RegisterResult>("/api/v1/auth/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   })
-  const text = await res.text()
-  if (!res.ok) throw new Error(parseError(text, "Could not create account"))
-  return JSON.parse(text) as RegisterResult
 }

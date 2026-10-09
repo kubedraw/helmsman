@@ -4,10 +4,10 @@
 
 ## Локальный запуск
 
-Из корня репозитория выполните в PowerShell:
+Из корня репозитория выполните в Git Bash. Первый вызов запускает существующий скрипт создания секретов:
 
-```powershell
-./deployments/docker-compose/init-secrets.ps1
+```bash
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./deployments/docker-compose/init-secrets.ps1
 docker compose -f deployments/docker-compose/docker-compose.yml up --build -d
 cd frontend
 pnpm install --frozen-lockfile
@@ -29,11 +29,11 @@ Gateway доступен на localhost:8000. Сервисы и PostgreSQL до�
 | Generate и SSH apply | Нет | Да | Да |
 | Читать или изменять чужие проекты | Нет | Нет | Нет |
 
-Новая регистрация всегда выдаёт viewer. Роль из тела регистрации не принимается. Чужой и отсутствующий проект возвращают одинаковый 404. Владение проверяется в обработчиках и SQL. Все прикладные маршруты проверяют JWT в gateway и в целевом сервисе; login/register и health открыты.
+Новая регистрация всегда выдаёт viewer. Роль из тела регистрации не принимается. Чужой и отсутствующий проект возвращают одинаковый 404. Владение проверяется в обработчиках и SQL. Все прикладные маршруты проверяют JWT в gateway и в целевом сервисе; login/register, спецификация API и health открыты.
 
 Роли назначает оператор БД, API назначения ролей пока отсутствует:
 
-```powershell
+```bash
 docker compose -f deployments/docker-compose/docker-compose.yml exec postgres psql -U helmsman -d helmsman
 ```
 
@@ -47,6 +47,14 @@ WHERE email = 'developer@example.com';
 После смены роли войдите заново. Роль в выданном токене действует до истечения его срока (по умолчанию 1 час); немедленный отзыв токенов пока отсутствует.
 
 Токен должен быть подписан HS256 и содержать exp, iat, ожидаемые iss/aud, UUID user_id, совпадающий sub и одну из известных ролей. Токены прежнего формата больше не принимаются. Пароль при новой регистрации: минимум 10 символов и максимум 72 байта (предел bcrypt).
+
+## Контракт API
+
+Все прикладные endpoint используют /api/v1; служебный /health остаётся без версии. Старые маршруты без /api/v1 возвращают 404. Общая [спецификация OpenAPI](backend/shared/api/openapi.yaml) опубликована gateway по GET /api/v1/openapi.yaml. Go DTO и TypeScript-типы генерируются из неё; frontend использует единый клиент запросов и ошибок.
+
+Ошибки имеют формат {"error":{"code":"...","message":"...","details":[]},"request_id":"UUID"}. details необязателен; request_id совпадает с X-Request-ID. Поля JSON используют snake_case, пустые списки — [], удаление проекта — HTTP 204. Анализ графа пока возвращает 501.
+
+[Маршруты, DTO, ошибки и обновление контракта](docs/api.md).
 
 ## SSH apply
 
@@ -62,17 +70,18 @@ Executor принимает только editor/admin и использует с
 
 ## Проверки
 
-Проверки запускаются из корня репозитория в Git Bash. Требуются Node.js 24 и pnpm 11.20.0:
+Проверки запускаются из корня репозитория в Git Bash. Требуются Node.js 24, pnpm 11.20.0 и Go 1.22.5 или новее:
 
 ```bash
 pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend api:check
 pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
 ```
 
-Lint проверяет весь frontend; ошибки и предупреждения останавливают команду. TypeScript проверяется отдельно и при production-сборке Next.js. Проверка типов не изменяет tracked-кэш компилятора. Тесты проверяют клиентскую сессию, отказ lint при ошибках/предупреждениях, отказ сборки при ошибке типов и остановку backend-проверок при сбое любого модуля. Они создают временные проекты без изменения исходников приложения; для тестов CI нужен Bash.
+Lint проверяет весь frontend; ошибки и предупреждения останавливают команду. TypeScript проверяется отдельно и при production-сборке Next.js. Проверка типов не изменяет tracked-кэш компилятора. Контрактные тесты проверяют маршруты и DTO, единые ошибки и передачу JWT. Тесты также проверяют клиентскую сессию, отказ lint при ошибках/предупреждениях, отказ сборки при ошибке типов и остановку backend-проверок при сбое любого модуля. Они создают временные проекты без изменения исходников приложения; для тестов CI нужен Bash.
 
 Backend-проверки во всех модулях:
 
@@ -82,7 +91,7 @@ bash scripts/check-backend.sh test
 bash scripts/check-backend.sh vet
 ```
 
-Режим test запускает go test -v -race ./...; race detector требует CGO и C-компилятор. В CI эти команды выполняются на Ubuntu с Go 1.22. Отдельная frontend-задача устанавливает зависимости по frozen lockfile и запускает lint, typecheck, тесты и сборку. Ошибки проверок завершают задачу с ненулевым кодом.
+Режим test запускает go test -v -race ./...; race detector требует CGO и C-компилятор. В CI эти команды выполняются на Ubuntu с Go 1.22 (не ниже 1.22.5). Генерация Go DTO проверяется командой go generate ./api в backend/shared; обновление TypeScript-типов — pnpm --dir frontend api:generate. Отдельная frontend-задача устанавливает зависимости по frozen lockfile и проверяет генерацию TypeScript-типов и запускает lint, typecheck, тесты и сборку. Ошибки проверок завершают задачу с ненулевым кодом.
 
 Для Compose: docker compose -f deployments/docker-compose/docker-compose.yml config --quiet. DB_PASSWORD должен содержать минимум 16 байт. Только тесты сессии: pnpm --dir frontend test:auth.
 

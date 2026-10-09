@@ -28,10 +28,10 @@ func TestGatewayAccessMatrix(t *testing.T) {
 		method, path string
 		write        bool
 	}{
-		{"GET", "/projects", false}, {"GET", "/projects/" + id, false}, {"POST", "/projects", true},
-		{"PUT", "/projects/" + id, true}, {"DELETE", "/projects/" + id, true},
-		{"POST", "/validate", false}, {"POST", "/analyze", false}, {"POST", "/generate", true},
-		{"POST", "/apply", true}, {"GET", "/catalog", false},
+		{"GET", "/api/v1/projects", false}, {"GET", "/api/v1/projects/" + id, false}, {"POST", "/api/v1/projects", true},
+		{"PUT", "/api/v1/projects/" + id, true}, {"DELETE", "/api/v1/projects/" + id, true},
+		{"POST", "/api/v1/validate", false}, {"POST", "/api/v1/analyze", false}, {"POST", "/api/v1/generate", true},
+		{"POST", "/api/v1/apply", true}, {"GET", "/api/v1/catalog", false},
 	}
 	for _, route := range routes {
 		for _, role := range []string{"", "viewer", "editor", "admin"} {
@@ -62,7 +62,7 @@ func TestGatewayAccessMatrix(t *testing.T) {
 			})
 		}
 	}
-	for _, path := range []string{"/auth/login", "/auth/register"} {
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/register"} {
 		r := httptest.NewRequest("POST", path, strings.NewReader("{}"))
 		w := httptest.NewRecorder()
 		endpoint.ServeHTTP(w, r)
@@ -71,7 +71,7 @@ func TestGatewayAccessMatrix(t *testing.T) {
 		}
 	}
 	token, _ := auth.IssueToken(testSecret, "auth", "helmsman", id, "u@example.com", "editor", time.Hour)
-	r := httptest.NewRequest("POST", "/apply", strings.NewReader(strings.Repeat("x", 101)))
+	r := httptest.NewRequest("POST", "/api/v1/apply", strings.NewReader(strings.Repeat("x", 101)))
 	r.ContentLength = -1
 	r.Header.Set("Authorization", "Bearer "+token)
 	before := calls
@@ -80,7 +80,7 @@ func TestGatewayAccessMatrix(t *testing.T) {
 	if w.Code != 413 || calls != before {
 		t.Fatal("oversized chunked request forwarded")
 	}
-	r = httptest.NewRequest("POST", "/apply", nil)
+	r = httptest.NewRequest("POST", "/api/v1/apply", nil)
 	r.Header.Set("Authorization", "Bearer broken")
 	before = calls
 	w = httptest.NewRecorder()
@@ -98,7 +98,7 @@ func TestProxyPreservesAuthorizationAndDoesNotLeakUpstreamError(t *testing.T) {
 	}))
 	defer upstream.Close()
 	proxy := newProxy(upstream.URL)
-	r := httptest.NewRequest("GET", "/catalog", nil)
+	r := httptest.NewRequest("GET", "/api/v1/catalog", nil)
 	r.Header.Set("Authorization", "Bearer example")
 	w := httptest.NewRecorder()
 	proxy.ServeHTTP(w, r)

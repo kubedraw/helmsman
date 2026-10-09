@@ -1,0 +1,798 @@
+openapi: 3.0.3
+info:
+  title: Helmsman API
+  version: 1.0.0
+  description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
+    use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
+    missing projects both return 404. Arrays are never null. Requests reject unknown fields. SSH
+    failure responses never expose command output or secrets.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Service liveness
+      security: []
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      summary: Register a viewer account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResponse"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: List projects owned by the caller
+      x-roles:
+        - viewer
+        - editor
+        - admin
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createProject
+      summary: Create an owned project
+      x-roles:
+        - editor
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectRequest"
+      responses:
+        "201":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/projects/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          x-go-type: string
+    get:
+      operationId: getProject
+      summary: Get an owned project
+      x-roles:
+        - viewer
+        - editor
+        - admin
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: updateProject
+      summary: Update supplied fields of an owned project
+      x-roles:
+        - editor
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectRequest"
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteProject
+      summary: Delete an owned project
+      x-roles:
+        - editor
+        - admin
+      responses:
+        "204":
+          description: Deleted; empty response body
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/validate:
+    post:
+      operationId: validateTopology
+      summary: Validate topology semantics; failures are returned in errors with HTTP 200
+      x-roles:
+        - viewer
+        - editor
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateRequest"
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidateResponse"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/analyze:
+    post:
+      operationId: analyzeTopology
+      summary: Reserved for server planning; currently returns HTTP 501
+      x-roles:
+        - viewer
+        - editor
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/generate:
+    post:
+      operationId: generateArtifacts
+      summary: Generate kubeadm configuration and shell scripts
+      x-roles:
+        - editor
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateRequest"
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerateResponse"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/apply:
+    post:
+      operationId: applyCommand
+      summary: Execute a single SSH command; not a graph execution job
+      x-roles:
+        - editor
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplyRequest"
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplyResponse"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/catalog:
+    get:
+      operationId: getCatalog
+      summary: Read supported component versions
+      x-roles:
+        - viewer
+        - editor
+        - admin
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Catalog"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/openapi.yaml:
+    get:
+      operationId: getSpecification
+      summary: Read the canonical API specification
+      security: []
+      responses:
+        "200":
+          description: OpenAPI 3.0.3 YAML
+          content:
+            application/yaml:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    RequestID:
+      description: Request correlation UUID
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Error:
+      description: Structured error. 400 invalid JSON/schema; 401 invalid credentials/token; 403
+        insufficient role; 404 missing/foreign resource; 405 wrong method; 409 conflict; 413 body
+        limit; 429 rate/concurrency limit (Retry-After); 500 internal error; 501 unavailable
+        feature; 502 upstream/SSH failure; 504 timeout.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+        Retry-After:
+          description: Seconds before retry; present for 429
+          schema:
+            type: integer
+            minimum: 1
+        WWW-Authenticate:
+          description: Bearer challenge for authentication middleware failures
+          schema:
+            type: string
+        Allow:
+          description: Supported methods; present for 405
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    Role:
+      type: string
+      enum:
+        - viewer
+        - editor
+        - admin
+    NodeType:
+      type: string
+      enum:
+        - control-plane
+        - worker
+        - etcd
+        - load-balancer
+        - cni
+        - storage
+        - ingress
+        - registry
+        - dns
+        - monitoring
+    Node:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          x-go-name: ID
+        type:
+          $ref: "#/components/schemas/NodeType"
+        name:
+          type: string
+          minLength: 1
+        ip:
+          type: string
+          x-go-name: IP
+          x-go-type-skip-optional-pointer: true
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+          x-go-type-skip-optional-pointer: true
+        properties:
+          type: object
+          additionalProperties:
+            type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - id
+        - type
+        - name
+    Edge:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          x-go-name: ID
+        source:
+          type: string
+          minLength: 1
+        target:
+          type: string
+          minLength: 1
+      required:
+        - id
+        - source
+        - target
+    Topology:
+      type: object
+      additionalProperties: false
+      properties: &a1
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Node"
+        edges:
+          type: array
+          items:
+            $ref: "#/components/schemas/Edge"
+      required: &a2
+        - nodes
+        - edges
+    FieldError:
+      type: object
+      additionalProperties: false
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+      required:
+        - field
+        - message
+    ErrorCode:
+      type: string
+      enum:
+        - bad_request
+        - validation_failed
+        - unauthorized
+        - forbidden
+        - not_found
+        - method_not_allowed
+        - conflict
+        - payload_too_large
+        - rate_limited
+        - internal_error
+        - upstream_unavailable
+        - timeout
+        - not_implemented
+    APIError:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+          x-go-type-skip-optional-pointer: true
+      required:
+        - code
+        - message
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          $ref: "#/components/schemas/APIError"
+        request_id:
+          type: string
+          format: uuid
+          x-go-type: string
+          x-go-name: RequestID
+      required:
+        - error
+        - request_id
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          minLength: 1
+          description: Email is trimmed and checked by the auth service.
+        password:
+          type: string
+          minLength: 10
+          maxLength: 72
+          format: password
+          description: At least 10 Unicode characters and at most 72 UTF-8 bytes.
+      required:
+        - email
+        - password
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+          maxLength: 72
+          format: password
+      required:
+        - email
+        - password
+    RegisterResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: string
+          x-go-name: ID
+        email:
+          type: string
+          format: email
+          x-go-type: string
+        role:
+          $ref: "#/components/schemas/Role"
+      required:
+        - id
+        - email
+        - role
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+      required:
+        - token
+    Project:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-type: string
+          x-go-name: ID
+        name:
+          type: string
+        description:
+          type: string
+        user_id:
+          type: string
+          format: uuid
+          x-go-type: string
+          x-go-name: UserID
+        topology:
+          $ref: "#/components/schemas/StoredTopology"
+        status:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - description
+        - user_id
+        - status
+        - created_at
+        - updated_at
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        topology:
+          $ref: "#/components/schemas/StoredTopology"
+      required:
+        - name
+    UpdateProjectRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+        topology:
+          $ref: "#/components/schemas/StoredTopology"
+      description: Omitted fields stay unchanged; an empty description clears it. topology:null clears the
+        graph.
+    ValidateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        topology:
+          $ref: "#/components/schemas/Topology"
+      required:
+        - topology
+    ValidateResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+      required:
+        - valid
+        - errors
+    GenerateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        topology:
+          $ref: "#/components/schemas/Topology"
+        kubernetes_version:
+          type: string
+          x-go-type-skip-optional-pointer: true
+          description: Optional version, with or without v; otherwise node properties are used.
+      required:
+        - topology
+    GenerateResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        kubeadm_config:
+          type: string
+        provision_script:
+          type: string
+        join_script:
+          type: string
+      required:
+        - kubeadm_config
+        - provision_script
+        - join_script
+    ApplyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        host:
+          type: string
+          minLength: 1
+          maxLength: 253
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          default: 22
+          x-go-type-skip-optional-pointer: true
+        user:
+          type: string
+          minLength: 1
+          maxLength: 128
+        key:
+          type: string
+          minLength: 1
+          format: password
+        command:
+          type: string
+          minLength: 1
+      required:
+        - host
+        - user
+        - key
+        - command
+    ApplyResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - success
+        stdout:
+          type: string
+        stderr:
+          type: string
+      required:
+        - status
+        - stdout
+        - stderr
+    KubernetesVersion:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+        stable:
+          type: boolean
+      required:
+        - version
+        - stable
+    CNI:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        versions:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+        - description
+        - versions
+    HelmChart:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        versions:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+        - description
+        - versions
+    Catalog:
+      type: object
+      additionalProperties: false
+      properties:
+        kubernetes_versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/KubernetesVersion"
+        cnis:
+          type: array
+          items:
+            $ref: "#/components/schemas/CNI"
+          x-go-name: CNIs
+        helm_charts:
+          type: array
+          items:
+            $ref: "#/components/schemas/HelmChart"
+      required:
+        - kubernetes_versions
+        - cnis
+        - helm_charts
+    Health:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        service:
+          type: string
+          x-go-type-skip-optional-pointer: true
+      required:
+        - status
+    StoredTopology:
+      type: object
+      additionalProperties: false
+      properties: *a1
+      required: *a2
+      nullable: true
+      x-go-type: json.RawMessage
+      x-go-type-skip-optional-pointer: true

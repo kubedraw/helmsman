@@ -1,117 +1,70 @@
 import type { Edge } from "@xyflow/react"
-import type { FlowNode } from "@/lib/cluster"
-import { clearToken, getToken } from "@/lib/auth"
+import type { FlowNode } from "./cluster"
+import type { components } from "./api.generated"
+import { clearToken, getToken } from "./auth.ts"
+import { requestJSON, type ApiPath } from "./http.ts"
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api"
+export type BackendNode = components["schemas"]["Node"]
+export type BackendEdge = components["schemas"]["Edge"]
+export type BackendTopology = components["schemas"]["Topology"]
+export type ValidateResponse = components["schemas"]["ValidateResponse"]
+export type GenerateResponse = components["schemas"]["GenerateResponse"]
+export type Project = components["schemas"]["Project"]
+export type CreateProjectRequest = components["schemas"]["CreateProjectRequest"]
+export type UpdateProjectRequest = components["schemas"]["UpdateProjectRequest"]
+export type ApplyRequest = components["schemas"]["ApplyRequest"]
 
-export interface BackendNode {
-  id: string
-  type: string
-  name: string
-  ip: string
-  labels?: Record<string, string>
-  properties?: Record<string, string>
-}
-
-export interface BackendEdge {
-  id: string
-  source: string
-  target: string
-}
-
-export interface BackendTopology {
-  nodes: BackendNode[]
-  edges: BackendEdge[]
-}
-
-export interface ValidateResponse {
-  valid: boolean
-  errors: { field: string; message: string }[]
-}
-
-export interface GenerateResponse {
-  kubeadm_config: string
-  provision_script: string
-  join_script: string
-}
-
-/** Map React Flow designer state → backend topology DTO (with node properties). */
+/** Map React Flow state to the shared topology DTO; properties are always strings. */
 export function toBackendTopology(nodes: FlowNode[], edges: Edge[]): BackendTopology {
   return {
-    nodes: nodes.map((n) => {
+    nodes: nodes.map((node) => {
       const properties: Record<string, string> = {}
-      for (const [k, v] of Object.entries(n.data.config ?? {})) {
-        properties[k] = String(v)
-      }
-      const ip = properties.ip || properties.vip || ""
-      const name = properties.hostname || n.data.label || n.id
+      for (const [key, value] of Object.entries(node.data.config ?? {})) properties[key] = String(value)
       return {
-        id: n.id,
-        type: n.data.kind,
-        name,
-        ip,
+        id: node.id,
+        type: node.data.kind,
+        name: properties.hostname || node.data.label || node.id,
+        ip: properties.ip || properties.vip || "",
         properties,
       }
     }),
-    edges: edges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-    })),
+    edges: edges.map((edge) => ({ id: edge.id, source: edge.source, target: edge.target })),
   }
 }
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getToken()
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers ?? {}),
-    },
-  })
-  if (!res.ok) {
-    if (res.status === 401) clearToken()
-    const text = await res.text().catch(() => "")
-    let message = text || `${res.status} ${res.statusText}`
-    try {
-      const data = JSON.parse(text) as { error?: string }
-      if (data.error) message = data.error
-    } catch {
-      /* plain text body */
-    }
-    throw new Error(message)
-  }
-  return res.json() as Promise<T>
+function api<T>(path: ApiPath, init?: RequestInit & { pathParams?: Record<string, string> }): Promise<T> {
+  return requestJSON<T>(path, { ...init, token: getToken(), onUnauthorized: clearToken })
 }
 
 export function validateTopologyRemote(topology: BackendTopology) {
-  return api<ValidateResponse>("/validate", {
-    method: "POST",
-    body: JSON.stringify({ topology }),
-  })
+  return api<ValidateResponse>("/api/v1/validate", { method: "POST", body: JSON.stringify({ topology }) })
 }
 
 export function generateFromTopology(topology: BackendTopology, kubernetesVersion?: string) {
-  const cp = topology.nodes.find((n) => n.type === "control-plane")
-  const version =
-    kubernetesVersion ||
-    (cp?.properties?.k8sVersion ? `v${cp.properties.k8sVersion.replace(/^v/, "")}` : undefined)
-
-  return api<GenerateResponse>("/generate", {
+  const cp = topology.nodes.find((node) => node.type === "control-plane")
+  const version = kubernetesVersion ||
+    (cp?.properties?.k8sVersion ? "v" + cp.properties.k8sVersion.replace(/^v/, "") : undefined)
+  return api<GenerateResponse>("/api/v1/generate", {
     method: "POST",
-    body: JSON.stringify({
-      topology,
-      kubernetes_version: version,
-    }),
+    body: JSON.stringify({ topology, kubernetes_version: version }),
   })
 }
 
-export function fetchCatalog() {
-  return api<{
-    kubernetes_versions: { version: string; stable: boolean }[]
-    cnis: { name: string; description: string; versions: string[] }[]
-    helm_charts: { name: string; description: string; versions: string[] }[]
-  }>("/catalog")
+export function fetchCatalog() { return api<components["schemas"]["Catalog"]>("/api/v1/catalog") }
+export function listProjects() { return api<Project[]>("/api/v1/projects") }
+export function getProject(id: string) { return api<Project>("/api/v1/projects/{id}", { pathParams: { id } }) }
+export function createProject(request: CreateProjectRequest) {
+  return api<Project>("/api/v1/projects", { method: "POST", body: JSON.stringify(request) })
+}
+export function updateProject(id: string, request: UpdateProjectRequest) {
+  return api<Project>("/api/v1/projects/{id}", { pathParams: { id }, method: "PUT", body: JSON.stringify(request) })
+}
+export function deleteProject(id: string) {
+  return api<void>("/api/v1/projects/{id}", { pathParams: { id }, method: "DELETE" })
+}
+export function analyzeTopology(topology: BackendTopology) {
+  return api<never>("/api/v1/analyze", { method: "POST", body: JSON.stringify({ topology }) })
+}
+export function applyCommand(request: ApplyRequest) {
+  return api<components["schemas"]["ApplyResponse"]>("/api/v1/apply", { method: "POST", body: JSON.stringify(request) })
 }

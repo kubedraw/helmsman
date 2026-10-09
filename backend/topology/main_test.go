@@ -18,7 +18,7 @@ func TestDirectServiceAuthorization(t *testing.T) {
 	for _, route := range []struct {
 		method, path string
 		write        bool
-	}{{"POST", "/validate", false}, {"POST", "/analyze", false}} {
+	}{{"POST", "/api/v1/validate", false}, {"POST", "/api/v1/analyze", false}} {
 		for _, role := range []string{"", "viewer", "editor", "admin"} {
 			t.Run(route.path+role, func(t *testing.T) {
 				r := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))

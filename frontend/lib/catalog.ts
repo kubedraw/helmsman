@@ -1,3 +1,4 @@
+import type { components } from "./api.generated"
 import {
   Server,
   Cpu,
@@ -14,17 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-export type NodeKind =
-  | "control-plane"
-  | "worker"
-  | "etcd"
-  | "load-balancer"
-  | "cni"
-  | "storage"
-  | "ingress"
-  | "registry"
-  | "dns"
-  | "monitoring"
+export type NodeKind = components["schemas"]["NodeType"]
 
 export type NodeCategory = "compute" | "networking" | "storage" | "platform"
 

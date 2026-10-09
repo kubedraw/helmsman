@@ -41,15 +41,12 @@ func main() {
 func newRouter(cfg *config.Config) http.Handler {
 	topologyHandler := handler.NewTopologyHandler()
 
-	mux := http.NewServeMux()
+	mux := httpx.NewRouter()
 
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok","service":"topology"}`))
-	})
+	mux.HandleFunc("GET /health", httpx.HealthHandler("topology"))
 
-	mux.Handle("POST /validate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(topologyHandler.Validate)))
-	mux.Handle("POST /analyze", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(topologyHandler.Analyze)))
+	mux.Handle("POST /api/v1/validate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(topologyHandler.Validate)))
+	mux.Handle("POST /api/v1/analyze", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(topologyHandler.Analyze)))
 
 	return mux
 }

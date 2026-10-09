@@ -67,12 +67,12 @@ func TestProjectOwnershipOnEveryOperation(t *testing.T) {
 			t.Run(role+method, func(t *testing.T) {
 				repo := &fakeProjects{project: &repository.Project{ID: id, UserID: owner, Name: "private"}}
 				endpoint := NewProjectHandler(repo).Routes(projectConfig())
-				foreign := request(t, endpoint, method, "/projects/"+id, `{"name":"changed"}`, other, role)
-				missing := request(t, endpoint, method, "/projects/"+uuid.NewString(), `{"name":"changed"}`, other, role)
+				foreign := request(t, endpoint, method, "/api/v1/projects/"+id, `{"name":"changed"}`, other, role)
+				missing := request(t, endpoint, method, "/api/v1/projects/"+uuid.NewString(), `{"name":"changed"}`, other, role)
 				if foreign.Code != 404 || missing.Code != 404 || repo.requestedOwner != other || repo.updates != 0 || repo.deletes != 0 {
 					t.Fatalf("foreign status=%d missing=%d repo=%+v", foreign.Code, missing.Code, repo)
 				}
-				own := request(t, endpoint, method, "/projects/"+id, `{"name":"changed"}`, owner, role)
+				own := request(t, endpoint, method, "/api/v1/projects/"+id, `{"name":"changed"}`, owner, role)
 				want := 200
 				if method == "DELETE" {
 					want = 204
@@ -89,13 +89,13 @@ func TestViewerReadAndNoWrites(t *testing.T) {
 	owner, id := uuid.NewString(), uuid.NewString()
 	repo := &fakeProjects{project: &repository.Project{ID: id, UserID: owner, Name: "private"}}
 	endpoint := NewProjectHandler(repo).Routes(projectConfig())
-	for _, path := range []string{"/projects", "/projects/" + id} {
+	for _, path := range []string{"/api/v1/projects", "/api/v1/projects/" + id} {
 		w := request(t, endpoint, "GET", path, "", owner, "viewer")
 		if w.Code != 200 || repo.requestedOwner != owner {
 			t.Fatalf("read status=%d", w.Code)
 		}
 	}
-	for _, tc := range []struct{ method, path string }{{"POST", "/projects"}, {"PUT", "/projects/" + id}, {"DELETE", "/projects/" + id}} {
+	for _, tc := range []struct{ method, path string }{{"POST", "/api/v1/projects"}, {"PUT", "/api/v1/projects/" + id}, {"DELETE", "/api/v1/projects/" + id}} {
 		w := request(t, endpoint, tc.method, tc.path, `{"name":"changed"}`, owner, "viewer")
 		if w.Code != 403 {
 			t.Fatalf("%s status=%d", tc.method, w.Code)
@@ -104,7 +104,7 @@ func TestViewerReadAndNoWrites(t *testing.T) {
 	if repo.creates+repo.updates+repo.deletes != 0 {
 		t.Fatal("viewer wrote to repository")
 	}
-	if w := request(t, endpoint, "GET", "/projects", "", "", ""); w.Code != 401 {
+	if w := request(t, endpoint, "GET", "/api/v1/projects", "", "", ""); w.Code != 401 {
 		t.Fatal("unauthenticated access accepted")
 	}
 }
@@ -114,15 +114,15 @@ func TestCreateUsesTokenOwnerAndRejectsOwnerInjection(t *testing.T) {
 	repo := &fakeProjects{}
 	endpoint := NewProjectHandler(repo).Routes(projectConfig())
 	for _, body := range []string{`{"name":"x","user_id":"all"}`, `{"name":"x","role":"admin"}`, `{"name":"x"}{}`, `{"name":"  "}`} {
-		if w := request(t, endpoint, "POST", "/projects", body, owner, "editor"); w.Code != 400 {
+		if w := request(t, endpoint, "POST", "/api/v1/projects", body, owner, "editor"); w.Code != 400 {
 			t.Fatalf("injected/invalid body accepted: %d", w.Code)
 		}
 	}
-	w := request(t, endpoint, "POST", "/projects", `{"name":"  project  "}`, owner, "editor")
+	w := request(t, endpoint, "POST", "/api/v1/projects", `{"name":"  project  "}`, owner, "editor")
 	if w.Code != 201 || repo.project.UserID != owner || repo.project.Name != "project" {
 		t.Fatalf("status=%d project=%+v", w.Code, repo.project)
 	}
-	w = request(t, endpoint, "GET", "/projects/all", "", owner, "editor")
+	w = request(t, endpoint, "GET", "/api/v1/projects/all", "", owner, "editor")
 	if w.Code != 400 {
 		t.Fatal("invalid project UUID accepted")
 	}

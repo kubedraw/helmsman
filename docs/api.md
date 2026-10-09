@@ -1,0 +1,98 @@
+# Контракт API v1
+
+Единственный источник контракта — [OpenAPI](../backend/shared/api/openapi.yaml). Gateway публикует его по GET /api/v1/openapi.yaml. Из него генерируются Go DTO в backend/shared/api/types.gen.go и TypeScript-типы в frontend/lib/api.generated.ts.
+
+Все прикладные маршруты имеют префикс /api/v1 и используют одинаковые пути в gateway и внутренних сервисах. Старые пути /auth, /projects, /validate и другие больше не обслуживаются. Служебный GET /health остаётся без версии для проверок контейнеров.
+
+## Маршруты
+
+| Метод | Путь после /api/v1 | Доступ | Результат |
+| --- | --- | --- | --- |
+| POST | /auth/register | Без JWT | 201, id/email/role; новая роль viewer |
+| POST | /auth/login | Без JWT | 200, token |
+| GET | /projects | Любая роль | 200, массив собственных проектов |
+| POST | /projects | editor/admin | 201, собственный проект |
+| GET | /projects/{id} | Любая роль | 200, собственный проект |
+| PUT | /projects/{id} | editor/admin | 200, обновлённый собственный проект |
+| DELETE | /projects/{id} | editor/admin | 204, без тела |
+| POST | /validate | Любая роль | 200, valid и errors |
+| POST | /analyze | Любая роль | 501, функция пока не реализована |
+| POST | /generate | editor/admin | 200, kubeadm_config/provision_script/join_script |
+| POST | /apply | editor/admin | 200, status/stdout/stderr |
+| GET | /catalog | Любая роль | 200, kubernetes_versions/cnis/helm_charts |
+| GET | /openapi.yaml | Без JWT | 200, спецификация YAML |
+
+JWT передаётся в Authorization: Bearer TOKEN. Владение проектом проверяется независимо от роли; чужой и отсутствующий проект возвращают 404. Ограничения запросов и SSH сохраняются. Apply исполняет одну SSH-команду; выполнение всего графа пока не подключено.
+
+## DTO и пустые значения
+
+Имена JSON-полей используют snake_case. Node содержит id, type, name, необязательные ip, labels и properties; значения в labels/properties — строки, включая числовые настройки. Edge содержит id, source и target. Topology требует массивы nodes и edges. Все поддержанные type берутся из общего NodeType в спецификации.
+
+Оболочка запросов validate/analyze/generate содержит topology. Generate дополнительно принимает kubernetes_version. Проверка формы запроса по OpenAPI предшествует бизнес-логике: отсутствующие обязательные поля, неизвестные поля, неверные типы и недопустимые значения возвращают 400. Проверка семантики топологии возвращает HTTP 200 с valid:false и непустым errors.
+
+Пустые списки возвращаются как [], включая errors при успешной валидации. Сохранённая топология проекта может быть null, если граф не задан. PUT обновляет только переданные поля: отсутствующее поле сохраняет прежнее значение, description:"" очищает описание, topology:null очищает граф. name:null и name:"" не принимаются.
+
+Register требует минимум 10 Unicode-символов и максимум 72 UTF-8 байта пароля. Login сохраняет возможность входа старых пользователей с более короткими паролями. Email нормализуется удалением пробелов по краям и проверяется auth-сервисом.
+
+## Ошибки
+
+Любая прикладная ошибка, включая ошибки JWT, RBAC, лимитов, маршрутов и upstream, использует ErrorResponse:
+
+~~~json
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "request does not match the API schema",
+    "details": [
+      { "field": "topology.nodes", "message": "invalid or missing value" }
+    ]
+  },
+  "request_id": "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
+}
+~~~
+
+details необязателен. request_id совпадает с X-Request-ID; переданный корректный UUID сохраняется, остальные значения заменяются новым UUID. Заголовок доступен frontend через CORS. Код ошибки стабилен; message предназначен для отображения человеку.
+
+| HTTP | error.code |
+| --- | --- |
+| 400 | bad_request или validation_failed |
+| 401 | unauthorized |
+| 403 | forbidden |
+| 404 | not_found |
+| 405 | method_not_allowed, также Allow |
+| 409 | conflict |
+| 413 | payload_too_large |
+| 429 | rate_limited, также Retry-After |
+| 500 | internal_error |
+| 501 | not_implemented |
+| 502 | upstream_unavailable |
+| 504 | timeout |
+
+Ошибки не содержат внутренние исключения, приватные ключи и вывод неуспешной SSH-команды. Успешная команда возвращает stdout и stderr в ApplyResponse.
+
+Единый frontend-клиент выбрасывает ApiError с status/code/requestId/details. Ответ 401 от защищённого endpoint очищает сессию; 403 сохраняет её. Ответ 204 не разбирается как JSON. Для не-JSON ошибки proxy используется безопасное сообщение с HTTP-статусом.
+
+## Изменение контракта
+
+Редактируйте OpenAPI, затем обновите оба набора типов из корня в Git Bash:
+
+~~~bash
+(cd backend/shared && go generate ./api)
+pnpm --dir frontend api:generate
+pnpm --dir frontend api:check
+~~~
+
+Генераторы закреплены: oapi-codegen 2.4.1 и openapi-typescript 7.13.0. Требуются Go 1.22.5 или новее, Node.js 24 и pnpm 11.20.0. CI проверяет воспроизводимость Go- и TypeScript-генерации; контрактные тесты проверяют реальные DTO, ответы и маршруты.
+
+## Локальная миграция
+
+Gateway: http://localhost:8000/api/v1. Frontend по умолчанию использует /api/v1, а Next.js передаёт весь префикс в gateway. HELMSMAN_API_URL задаёт адрес gateway без /api/v1. NEXT_PUBLIC_API_BASE, если нужен, задаёт полный адрес API вместе с /api/v1.
+
+Для обновления работающего стека:
+
+~~~bash
+docker compose -f deployments/docker-compose/docker-compose.yml up --build -d
+pnpm --dir frontend dev
+~~~
+
+Перезапустите pnpm dev после изменения NEXT_PUBLIC_API_BASE или Next.js rewrites. Миграция API не требует удаления тома PostgreSQL.

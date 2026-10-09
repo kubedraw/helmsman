@@ -13,7 +13,9 @@
     "dev:stack": "pnpm backend:up && pnpm dev",
     "test:auth": "node --test lib/auth.test.cjs",
     "typecheck": "tsc --noEmit --incremental false",
-    "test": "node --test"
+    "test": "node --test",
+    "api:generate": "node scripts/api-contract.mjs",
+    "api:check": "node scripts/api-contract.mjs --check"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
@@ -36,6 +38,7 @@
     "@types/react-dom": "^19",
     "eslint": "9.39.5",
     "eslint-config-next": "16.2.6",
+    "openapi-typescript": "7.13.0",
     "postcss": "^8.5",
     "tailwindcss": "^4.2.0",
     "typescript": "5.7.3",
@@ -44,5 +47,6 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@11.20.0"
+  "packageManager": "pnpm@11.20.0",
+  "type": "module"
 }

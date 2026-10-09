@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 
+	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
@@ -56,28 +57,30 @@ func boundedProxy(cfg *config.Config, next http.Handler) http.Handler {
 }
 
 func newRouter(cfg *config.Config, proxies map[string]http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok","service":"api-gateway"}`))
+	mux := httpx.NewRouter()
+	mux.HandleFunc("GET /health", httpx.HealthHandler("api-gateway"))
+	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/yaml")
+		_, _ = w.Write(api.Specification)
 	})
+
 	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
 	read := func(service string) http.Handler { return protect(boundedProxy(cfg, proxies[service])) }
 	write := func(service string) http.Handler {
 		return protect(middleware.RequireRoles("editor", "admin")(boundedProxy(cfg, proxies[service])))
 	}
-	mux.Handle("POST /auth/register", boundedProxy(cfg, proxies["auth"]))
-	mux.Handle("POST /auth/login", boundedProxy(cfg, proxies["auth"]))
-	mux.Handle("GET /projects", read("storage"))
-	mux.Handle("GET /projects/{id}", read("storage"))
-	mux.Handle("POST /projects", write("storage"))
-	mux.Handle("PUT /projects/{id}", write("storage"))
-	mux.Handle("DELETE /projects/{id}", write("storage"))
-	mux.Handle("POST /validate", read("topology"))
-	mux.Handle("POST /analyze", read("topology"))
-	mux.Handle("POST /generate", write("provisioner"))
-	mux.Handle("POST /apply", write("executor"))
-	mux.Handle("GET /catalog", read("catalog"))
+	mux.Handle("POST /api/v1/auth/register", boundedProxy(cfg, proxies["auth"]))
+	mux.Handle("POST /api/v1/auth/login", boundedProxy(cfg, proxies["auth"]))
+	mux.Handle("GET /api/v1/projects", read("storage"))
+	mux.Handle("GET /api/v1/projects/{id}", read("storage"))
+	mux.Handle("POST /api/v1/projects", write("storage"))
+	mux.Handle("PUT /api/v1/projects/{id}", write("storage"))
+	mux.Handle("DELETE /api/v1/projects/{id}", write("storage"))
+	mux.Handle("POST /api/v1/validate", read("topology"))
+	mux.Handle("POST /api/v1/analyze", read("topology"))
+	mux.Handle("POST /api/v1/generate", write("provisioner"))
+	mux.Handle("POST /api/v1/apply", write("executor"))
+	mux.Handle("GET /api/v1/catalog", read("catalog"))
 	return mux
 }
 

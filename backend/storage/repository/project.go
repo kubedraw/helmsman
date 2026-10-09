@@ -4,18 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	"github.com/kubedraw/helmsman/backend/shared/api"
 )
 
-type Project struct {
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	UserID      string          `json:"user_id"`
-	Topology    json.RawMessage `json:"topology,omitempty"`
-	Status      string          `json:"status"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-}
+type Project = api.Project
 
 type ProjectRepository interface {
 	Create(project *Project) error

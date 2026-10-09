@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 
 	"github.com/kubedraw/helmsman/backend/auth/handler"
@@ -53,15 +52,7 @@ func main() {
 	userRepo := repository.NewUserRepository(db)
 	authHandler := handler.NewAuthHandler(userRepo, cfg)
 
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
-	})
-
-	mux.HandleFunc("POST /auth/register", authHandler.Register)
-	mux.HandleFunc("POST /auth/login", authHandler.Login)
+	mux := authHandler.Routes()
 
 	httpHandler := middleware.Stack(cfg, log, mux)
 

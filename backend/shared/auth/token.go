@@ -7,12 +7,13 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/api"
 )
 
 const (
-	RoleViewer = "viewer"
-	RoleEditor = "editor"
-	RoleAdmin  = "admin"
+	RoleViewer = string(api.Viewer)
+	RoleEditor = string(api.Editor)
+	RoleAdmin  = string(api.Admin)
 )
 
 type Claims struct {

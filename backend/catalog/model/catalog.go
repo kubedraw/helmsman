@@ -1,24 +1,8 @@
 package model
 
-type KubernetesVersion struct {
-	Version string `json:"version"`
-	Stable  bool   `json:"stable"`
-}
+import "github.com/kubedraw/helmsman/backend/shared/api"
 
-type CNI struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Versions    []string `json:"versions"`
-}
-
-type HelmChart struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Versions    []string `json:"versions"`
-}
-
-type Catalog struct {
-	KubernetesVersions []KubernetesVersion `json:"kubernetes_versions"`
-	CNIs               []CNI               `json:"cnis"`
-	HelmCharts         []HelmChart         `json:"helm_charts"`
-}
+type KubernetesVersion = api.KubernetesVersion
+type CNI = api.CNI
+type HelmChart = api.HelmChart
+type Catalog = api.Catalog

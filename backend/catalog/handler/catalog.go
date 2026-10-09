@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"net/http"
 
 	"github.com/kubedraw/helmsman/backend/catalog/model"
@@ -31,5 +32,5 @@ func (h *CatalogHandler) GetCatalog(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
-	writeJSON(w, http.StatusOK, catalog)
+	httpx.WriteJSON(w, http.StatusOK, catalog)
 }

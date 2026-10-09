@@ -47,13 +47,13 @@ func TestRegistrationAndLogin(t *testing.T) {
 		`{"email":"u@example.com","password":"` + strings.Repeat("x", 73) + `"}`,
 	} {
 		w := httptest.NewRecorder()
-		h.Register(w, httptest.NewRequest("POST", "/auth/register", strings.NewReader(body)))
+		h.Register(w, httptest.NewRequest("POST", "/api/v1/auth/register", strings.NewReader(body)))
 		if w.Code != 400 || repo.user != nil {
 			t.Fatalf("invalid registration accepted: %d", w.Code)
 		}
 	}
 	w := httptest.NewRecorder()
-	h.Register(w, httptest.NewRequest("POST", "/auth/register", strings.NewReader(`{"email":" u@example.com ","password":"long-password"}`)))
+	h.Register(w, httptest.NewRequest("POST", "/api/v1/auth/register", strings.NewReader(`{"email":" u@example.com ","password":"long-password"}`)))
 	if w.Code != 201 || repo.user.Role != "viewer" || repo.user.Password == "long-password" || strings.Contains(w.Body.String(), "password") {
 		t.Fatalf("registration status=%d", w.Code)
 	}
@@ -63,7 +63,7 @@ func TestRegistrationAndLogin(t *testing.T) {
 	for _, role := range []string{"viewer", "editor", "admin", "unknown"} {
 		repo.user.Role = role
 		w = httptest.NewRecorder()
-		h.Login(w, httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"email":"u@example.com","password":"long-password"}`)))
+		h.Login(w, httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":"u@example.com","password":"long-password"}`)))
 		if role == "unknown" {
 			if w.Code != 401 {
 				t.Fatal("invalid role logged in")
@@ -85,7 +85,7 @@ func TestRegistrationAndLogin(t *testing.T) {
 		}
 	}
 	w = httptest.NewRecorder()
-	h.Login(w, httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"email":"u@example.com","password":"wrong-password"}`)))
+	h.Login(w, httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":"u@example.com","password":"wrong-password"}`)))
 	if w.Code != 401 {
 		t.Fatal("bad password logged in")
 	}
@@ -98,7 +98,7 @@ func TestRegistrationConflictAndInternalError(t *testing.T) {
 	}{{repository.ErrEmailExists, 409}, {errors.New("database error containing sensitive value"), 500}} {
 		h := NewAuthHandler(&fakeUsers{createErr: tc.err}, &config.Config{})
 		w := httptest.NewRecorder()
-		h.Register(w, httptest.NewRequest("POST", "/auth/register", strings.NewReader(`{"email":"u@example.com","password":"long-password"}`)))
+		h.Register(w, httptest.NewRequest("POST", "/api/v1/auth/register", strings.NewReader(`{"email":"u@example.com","password":"long-password"}`)))
 		if w.Code != tc.status || strings.Contains(w.Body.String(), "sensitive") {
 			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 		}

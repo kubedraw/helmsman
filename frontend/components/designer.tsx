@@ -192,7 +192,7 @@ function DesignerInner() {
     await sleep(200)
 
     try {
-      pushLog("▶ POST /api/validate", "warning")
+      pushLog("▶ POST /api/v1/validate", "warning")
       const validation = await validateTopologyRemote(topology)
       if (!validation.valid) {
         for (const err of validation.errors) {
@@ -206,7 +206,7 @@ function DesignerInner() {
       pushLog("✓ topology valid", "success")
       pushLog("")
 
-      pushLog("▶ POST /api/generate — forwarding node properties", "warning")
+      pushLog("▶ POST /api/v1/generate — forwarding node properties", "warning")
       for (const n of topology.nodes) {
         const props = Object.entries(n.properties ?? {})
           .map(([k, v]) => `${k}=${v}`)

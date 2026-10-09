@@ -20,6 +20,11 @@ jobs:
         with:
           go-version: '1.22'
           cache-dependency-path: backend/**/go.sum
+      - name: Check generated Go API types
+        run: |
+          cd backend/shared
+          go generate ./api
+          git diff --exit-code -- api/types.gen.go
       - name: Build all services
         run: bash scripts/check-backend.sh build
       - name: Run tests
@@ -46,6 +51,8 @@ jobs:
           version: 11.20.0
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Check generated TypeScript API types
+        run: pnpm api:check
       - name: Lint
         run: pnpm lint
       - name: Check TypeScript
