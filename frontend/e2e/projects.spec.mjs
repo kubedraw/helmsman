@@ -1,0 +1,177 @@
+import { test, expect } from "@playwright/test"
+import { randomUUID } from "node:crypto"
+
+const userId = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
+const requestId = "7306d6c4-f70f-494c-85a5-1c17c684871a"
+
+async function fixture(page, { role = "editor", projects = [] } = {}) {
+  const records = new Map(projects.map((project) => [project.id, structuredClone(project)]))
+  const writes = []
+  const errors = []
+  let failSave = false
+  page.on("pageerror", (error) => errors.push(error.message))
+  await page.addInitScript(({ role, userId }) => {
+    const now = Math.floor(Date.now() / 1000)
+    const claims = { user_id: userId, sub: userId, email: "browser@example.com", role, iat: now - 10, exp: now + 3600 }
+    // UI identity fixture only. Every API request is intercepted below.
+    localStorage.setItem("helmsman_token", "header." + btoa(JSON.stringify(claims)) + ".signature")
+  }, { role, userId })
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (!path.startsWith("/api/v1/projects")) {
+      throw new Error("Unexpected API request: " + path)
+    }
+    const id = path.slice("/api/v1/projects/".length)
+    const method = request.method()
+    const json = (status, body) => route.fulfill({
+      status, contentType: "application/json", headers: { "X-Request-ID": requestId },
+      body: JSON.stringify(body),
+    })
+    if (method === "GET") {
+      return path === "/api/v1/projects" ? json(200, [...records.values()]) : json(200, records.get(id))
+    }
+    writes.push(method)
+    if (role === "viewer") throw new Error("Viewer issued a write request")
+    if (failSave && (method === "POST" || method === "PUT")) {
+      return json(502, { error: { code: "upstream_unavailable", message: "Project service unavailable" }, request_id: requestId })
+    }
+    if (method === "DELETE") {
+      records.delete(id)
+      return route.fulfill({ status: 204 })
+    }
+    const previous = records.get(id)
+    const saved = {
+      ...previous, ...request.postDataJSON(), id: previous?.id ?? randomUUID(), user_id: userId,
+      status: "draft", created_at: previous?.created_at ?? new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+    records.set(saved.id, saved)
+    return json(method === "POST" ? 201 : 200, saved)
+  })
+  await page.goto("/")
+  await expect(page.getByRole("region", { name: "Project workspace" })).toBeVisible()
+  await expect(page.locator(".react-flow__node")).toHaveCount(5)
+  return { records, writes, errors, failSave: () => { failSave = true } }
+}
+
+const legacy = () => ({
+  id: randomUUID(), user_id: userId, name: "Legacy project", description: "Without editor metadata",
+  status: "draft", created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  topology: { nodes: [{ id: "legacy-worker", type: "worker", name: "old-host", properties: { cpu: "4" } }], edges: [] },
+})
+const bar = (page) => page.getByRole("region", { name: "Project workspace" })
+
+test("create, save, open, reload and delete preserve the graph and configuration", async ({ page }) => {
+  const state = await fixture(page)
+  await page.getByRole("textbox", { name: "Project name" }).fill("Saved cluster")
+  await page.getByRole("textbox", { name: "Project description" }).fill("Browser roundtrip")
+  const worker = page.locator(".react-flow__node").filter({ hasText: "worker-01" })
+  const nodeId = await worker.getAttribute("data-id")
+  await worker.click()
+  await page.getByLabel("Display Name").fill("Saved worker")
+  await page.getByRole("spinbutton").first().fill("8")
+  const box = await worker.boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 - 65, box.y + 65, { steps: 8 })
+  await page.mouse.up()
+  await bar(page).getByRole("button", { name: "Create project" }).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  const saved = structuredClone([...state.records.values()][0])
+  const savedWorker = saved.topology.nodes.find((node) => node.id === nodeId)
+  expect(savedWorker.label).toBe("Saved worker")
+  expect(savedWorker.properties.cpu).toBe("8")
+  expect(savedWorker.position).not.toEqual({ x: 720, y: 40 })
+  expect(saved.topology.edges).toHaveLength(4)
+  expect(saved.topology.viewport.zoom).toBeGreaterThan(0)
+
+  await page.getByRole("textbox", { name: "Project description" }).fill("Updated description")
+  await bar(page).getByRole("button", { name: "Save project" }).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  await bar(page).getByRole("button", { name: "New", exact: true }).click()
+  await expect(page.locator(".react-flow__node")).toHaveCount(0)
+  await bar(page).getByRole("button", { name: "Projects", exact: true }).click()
+  await page.getByRole("dialog", { name: "Your projects" }).getByRole("button", { name: "Open", exact: true }).click()
+  await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue("Saved cluster")
+  await expect(page.getByRole("textbox", { name: "Project description" })).toHaveValue("Updated description")
+  await expect(page.locator(".react-flow__node")).toHaveCount(5)
+  await expect(page.locator(".react-flow__edge")).toHaveCount(4)
+  await page.reload()
+  await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue("Saved cluster")
+  const restored = page.locator('.react-flow__node[data-id="' + nodeId + '"]')
+  await expect(restored).toBeVisible()
+  const position = await restored.evaluate((node) => {
+    const matrix = new DOMMatrix(getComputedStyle(node).transform)
+    return { x: matrix.e, y: matrix.f }
+  })
+  expect(position.x).toBeCloseTo(savedWorker.position.x, 2)
+  expect(position.y).toBeCloseTo(savedWorker.position.y, 2)
+  const camera = await page.locator(".react-flow__viewport").evaluate((node) => {
+    const matrix = new DOMMatrix(getComputedStyle(node).transform)
+    return { x: matrix.e, y: matrix.f, zoom: matrix.a }
+  })
+  expect(camera.x).toBeCloseTo(saved.topology.viewport.x, 2)
+  expect(camera.y).toBeCloseTo(saved.topology.viewport.y, 2)
+  expect(camera.zoom).toBeCloseTo(saved.topology.viewport.zoom, 4)
+  await restored.click()
+  await expect(page.getByLabel("Display Name")).toHaveValue("Saved worker")
+  await expect(page.getByRole("spinbutton").first()).toHaveValue("8")
+  await page.getByRole("button", { name: /^Worker/ }).click()
+  const ids = await page.locator(".react-flow__node").evaluateAll((nodes) => nodes.map((node) => node.dataset.id))
+  expect(new Set(ids).size).toBe(6)
+  await bar(page).getByRole("button", { name: "Save project" }).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  await bar(page).getByRole("button", { name: "Delete current project" }).click()
+  await page.getByRole("dialog", { name: "Delete project?" }).getByRole("button", { name: "Delete project", exact: true }).click()
+  await expect(page.locator(".react-flow__node")).toHaveCount(0)
+  expect(state.records.size).toBe(0)
+  expect(state.writes).toEqual(["POST", "PUT", "PUT", "DELETE"])
+  expect(state.errors).toEqual([])
+})
+
+test("viewer opens legacy graphs but cannot edit, save or delete", async ({ page }) => {
+  const state = await fixture(page, { role: "viewer", projects: [legacy()] })
+  await expect(page.getByRole("textbox", { name: "Project name" })).toBeDisabled()
+  await expect(bar(page).getByRole("button", { name: "Create project" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: /^Worker/ })).toBeDisabled()
+  await bar(page).getByRole("button", { name: "Projects", exact: true }).click()
+  const library = page.getByRole("dialog", { name: "Your projects" })
+  await expect(library.getByRole("button", { name: "Delete Legacy project" })).toBeDisabled()
+  await library.getByRole("button", { name: "Open", exact: true }).click()
+  await expect(page.locator(".react-flow__node")).toHaveCount(1)
+  await page.locator(".react-flow__node").click()
+  await expect(page.getByLabel("Display Name")).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Remove Node" })).toBeDisabled()
+  await page.keyboard.press("Delete")
+  await expect(page.locator(".react-flow__node")).toHaveCount(1)
+  expect(state.writes).toEqual([])
+  expect(state.errors).toEqual([])
+})
+
+test("cancel keeps unsaved data and nested confirmation opens the requested project", async ({ page }) => {
+  const state = await fixture(page, { projects: [legacy()] })
+  await page.getByRole("textbox", { name: "Project name" }).fill("Unsaved draft")
+  await bar(page).getByRole("button", { name: "New", exact: true }).click()
+  await page.getByRole("dialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Cancel" }).click()
+  await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue("Unsaved draft")
+  await bar(page).getByRole("button", { name: "Projects", exact: true }).click()
+  await page.getByRole("dialog", { name: "Your projects" }).getByRole("button", { name: "Open", exact: true }).click()
+  await page.getByRole("dialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Discard and continue" }).click()
+  await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue("Legacy project")
+  await expect(page.locator(".react-flow__node")).toHaveCount(1)
+  expect(state.errors).toEqual([])
+})
+
+test("a failed save preserves the draft and exposes the request ID", async ({ page }) => {
+  const state = await fixture(page)
+  state.failSave()
+  await page.getByRole("textbox", { name: "Project name" }).fill("Keep my draft")
+  await bar(page).getByRole("button", { name: "Create project" }).click()
+  await expect(bar(page).getByRole("alert")).toContainText(requestId)
+  await expect(bar(page).getByRole("status")).toHaveText("Unsaved changes")
+  await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue("Keep my draft")
+  await expect(page.locator(".react-flow__node")).toHaveCount(5)
+  expect(state.records.size).toBe(0)
+  expect(state.errors).toEqual([])
+})

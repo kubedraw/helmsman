@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.0.0
+  version: 1.1.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
-    missing projects both return 404. Arrays are never null. Requests reject unknown fields. SSH
+    missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
     failure responses never expose command output or secrets.
 servers:
   - url: /
@@ -373,6 +373,41 @@ components:
         - registry
         - dns
         - monitoring
+    Point:
+      type: object
+      additionalProperties: false
+      properties:
+        x:
+          type: number
+          format: double
+          minimum: -1000000
+          maximum: 1000000
+        y:
+          type: number
+          format: double
+          minimum: -1000000
+          maximum: 1000000
+      required: [x, y]
+    Viewport:
+      type: object
+      additionalProperties: false
+      properties:
+        x:
+          type: number
+          format: double
+          minimum: -1000000
+          maximum: 1000000
+        y:
+          type: number
+          format: double
+          minimum: -1000000
+          maximum: 1000000
+        zoom:
+          type: number
+          format: double
+          minimum: 0.01
+          maximum: 10
+      required: [x, y, zoom]
     Node:
       type: object
       additionalProperties: false
@@ -390,6 +425,11 @@ components:
           type: string
           x-go-name: IP
           x-go-type-skip-optional-pointer: true
+        label:
+          type: string
+          description: Display label in the editor, distinct from the host name.
+        position:
+          $ref: "#/components/schemas/Point"
         labels:
           type: object
           additionalProperties:
@@ -418,6 +458,10 @@ components:
         target:
           type: string
           minLength: 1
+        source_handle:
+          type: string
+        target_handle:
+          type: string
       required:
         - id
         - source
@@ -434,6 +478,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Edge"
+        viewport:
+          $ref: "#/components/schemas/Viewport"
       required: &a2
         - nodes
         - edges

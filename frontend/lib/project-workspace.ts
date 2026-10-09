@@ -1,0 +1,200 @@
+import type { Edge, Viewport } from "@xyflow/react"
+import type { FlowNode } from "./cluster"
+import type { components } from "./api.generated"
+import { createProject, updateProject, deleteProject, getProject, listProjects, type Project } from "./api.ts"
+import { ApiError } from "./http.ts"
+import { serializeProjectGraph, restoreProjectGraph, projectFingerprint } from "./project-graph.ts"
+
+type ProjectAPI = {
+  create: typeof createProject
+  update: typeof updateProject
+  delete: typeof deleteProject
+  get: typeof getProject
+  list: typeof listProjects
+}
+type SelectionStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">
+type Operation = "restore" | "list" | "open" | "save" | "delete" | null
+export interface WorkspaceSnapshot {
+  nodes: FlowNode[]
+  edges: Edge[]
+  name: string
+  description: string
+  project: Project | null
+  projects: Project[]
+  operation: Operation
+  error: string | null
+  notice: string | null
+  baseline: string
+  restoreViewport?: Viewport
+  viewRevision: number
+}
+
+const defaultAPI: ProjectAPI = { create: createProject, update: updateProject, delete: deleteProject, get: getProject, list: listProjects }
+function browserStorage(): SelectionStorage | undefined {
+  try { return typeof window === "undefined" ? undefined : window.localStorage } catch { return undefined }
+}
+
+function message(error: unknown) {
+  if (error instanceof ApiError && error.requestId) return error.message + " (Request: " + error.requestId + ")"
+  return error instanceof Error ? error.message : "The project operation failed."
+}
+
+export class ProjectWorkspace {
+  private state: WorkspaceSnapshot
+  private listeners = new Set<() => void>()
+  private generation = 0
+  private controller?: AbortController
+  private camera?: Viewport
+  readonly canWrite: boolean
+  private readonly selectionKey: string
+  private readonly api: ProjectAPI
+  private readonly storage?: SelectionStorage
+
+  constructor(userId: string, role: components["schemas"]["Role"], initial: { nodes: FlowNode[]; edges: Edge[] },
+      dependencies: { api?: ProjectAPI; storage?: SelectionStorage } = {}) {
+    this.canWrite = role === "editor" || role === "admin"
+    this.selectionKey = "helmsman:active-project:" + userId
+    this.api = dependencies.api ?? defaultAPI
+    this.storage = dependencies.storage ?? browserStorage()
+    this.state = {
+      ...initial, name: "Untitled project", description: "", project: null, projects: [],
+      operation: null, error: null, notice: null, viewRevision: 0,
+      baseline: projectFingerprint("Untitled project", "", initial.nodes, initial.edges),
+    }
+  }
+
+  getSnapshot = () => this.state
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  private patch(patch: Partial<WorkspaceSnapshot>) {
+    this.state = { ...this.state, ...patch }
+    for (const listener of this.listeners) listener()
+  }
+  isDirty() {
+    return projectFingerprint(this.state.name, this.state.description, this.state.nodes, this.state.edges) !== this.state.baseline
+  }
+  setNodes = (value: FlowNode[] | ((nodes: FlowNode[]) => FlowNode[])) => {
+    this.patch({ nodes: typeof value === "function" ? value(this.state.nodes) : value })
+  }
+  setEdges = (value: Edge[] | ((edges: Edge[]) => Edge[])) => {
+    this.patch({ edges: typeof value === "function" ? value(this.state.edges) : value })
+  }
+  setName = (name: string) => this.patch({ name, notice: null })
+  setDescription = (description: string) => this.patch({ description, notice: null })
+  setViewport = (viewport: Viewport) => { this.camera = { ...viewport } }
+  private select(id: string | null) {
+    try {
+      if (id) this.storage?.setItem(this.selectionKey, id)
+      else this.storage?.removeItem(this.selectionKey)
+    } catch { /* A blocked localStorage must not prevent saving to the server. */ }
+  }
+  private activate(project: Project) {
+    const graph = restoreProjectGraph(project.topology)
+    this.camera = graph.viewport
+    this.select(project.id)
+    this.patch({
+      project, name: project.name, description: project.description,
+      nodes: graph.nodes, edges: graph.edges, restoreViewport: graph.viewport,
+      viewRevision: this.state.viewRevision + 1, error: null, notice: "Project opened.",
+      baseline: projectFingerprint(project.name, project.description, graph.nodes, graph.edges),
+    })
+  }
+  newDraft = () => {
+    if (this.state.operation) return false
+    this.camera = undefined
+    this.select(null)
+    this.patch({ project: null, name: "Untitled project", description: "", nodes: [], edges: [],
+      restoreViewport: undefined, viewRevision: this.state.viewRevision + 1, error: null, notice: "New draft.",
+      baseline: projectFingerprint("Untitled project", "", [], []) })
+    return true
+  }
+  private async run(operation: Exclude<Operation, null>, action: (signal: AbortSignal, current: () => boolean) => Promise<void>) {
+    if (this.state.operation) return false
+    const generation = this.generation
+    const controller = new AbortController()
+    this.controller = controller
+    const current = () => generation === this.generation && !controller.signal.aborted
+    this.patch({ operation, error: null, notice: null })
+    try {
+      await action(controller.signal, current)
+      return current()
+    } catch (error) {
+      if (current()) this.patch({ error: message(error) })
+      return false
+    } finally {
+      if (current()) {
+        this.controller = undefined
+        this.patch({ operation: null })
+      }
+    }
+  }
+
+  initialize = async () => {
+    this.generation++
+    this.controller?.abort()
+    this.controller = undefined
+    if (this.state.operation) this.patch({ operation: null })
+    let id: string | null = null
+    try { id = this.storage?.getItem(this.selectionKey) ?? null } catch { /* no persisted selection */ }
+    if (!id) return true
+    return this.run("restore", async (signal, current) => {
+      try {
+        const project = await this.api.get(id, { signal })
+        if (current()) this.activate(project)
+      } catch (error) {
+        if (current() && error instanceof ApiError && (error.status === 404 || error.status === 403)) this.select(null)
+        throw error
+      }
+    })
+  }
+  dispose = () => { this.generation++; this.controller?.abort(); this.controller = undefined }
+
+  loadList = () => this.run("list", async (signal, current) => {
+    const projects = await this.api.list({ signal })
+    if (current()) this.patch({ projects })
+  })
+  openProject = (id: string) => this.run("open", async (signal, current) => {
+    const project = await this.api.get(id, { signal })
+    if (current()) this.activate(project)
+  })
+
+  save = async () => {
+    if (!this.canWrite) { this.patch({ error: "Only editors and administrators can save projects." }); return false }
+    return this.run("save", async (signal, current) => {
+      const { name, description, nodes, edges, project } = this.state
+      const trimmedName = name.trim()
+      if (!trimmedName || Array.from(trimmedName).length > 255) throw new Error("Enter a project name with 1 to 255 characters.")
+      const topology = serializeProjectGraph(nodes, edges, this.camera)
+      const baseline = projectFingerprint(trimmedName, description, nodes, edges)
+      const payload = { name: trimmedName, description, topology }
+      const saved = project
+        ? await this.api.update(project.id, payload, { signal })
+        : await this.api.create(payload, { signal })
+      if (current()) {
+        this.select(saved.id)
+        // Never replace the live graph with an older response if it was edited in flight.
+        this.patch({ project: saved, baseline, notice: "Project saved.",
+          projects: [saved, ...this.state.projects.filter((item) => item.id !== saved.id)] })
+      }
+    })
+  }
+
+  deleteProject = async (id: string) => {
+    if (!this.canWrite) { this.patch({ error: "Only editors and administrators can delete projects." }); return false }
+    return this.run("delete", async (signal, current) => {
+      await this.api.delete(id, { signal })
+      if (!current()) return
+      const projects = this.state.projects.filter((project) => project.id !== id)
+      if (this.state.project?.id === id) {
+        this.camera = undefined
+        this.select(null)
+        this.patch({ project: null, name: "Untitled project", description: "", nodes: [], edges: [],
+          restoreViewport: undefined, viewRevision: this.state.viewRevision + 1,
+          baseline: projectFingerprint("Untitled project", "", [], []) })
+      }
+      this.patch({ projects, notice: "Project deleted." })
+    })
+  }
+}

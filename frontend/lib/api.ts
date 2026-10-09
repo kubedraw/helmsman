@@ -18,8 +18,9 @@ export type ApplyRequest = components["schemas"]["ApplyRequest"]
 export function toBackendTopology(nodes: FlowNode[], edges: Edge[]): BackendTopology {
   return {
     nodes: nodes.map((node) => {
-      const properties: Record<string, string> = {}
-      for (const [key, value] of Object.entries(node.data.config ?? {})) properties[key] = String(value)
+      const properties: Record<string, string> = Object.fromEntries(
+        Object.entries(node.data.config ?? {}).map(([key, value]) => [key, String(value)]),
+      )
       return {
         id: node.id,
         type: node.data.kind,
@@ -51,16 +52,17 @@ export function generateFromTopology(topology: BackendTopology, kubernetesVersio
 }
 
 export function fetchCatalog() { return api<components["schemas"]["Catalog"]>("/api/v1/catalog") }
-export function listProjects() { return api<Project[]>("/api/v1/projects") }
-export function getProject(id: string) { return api<Project>("/api/v1/projects/{id}", { pathParams: { id } }) }
-export function createProject(request: CreateProjectRequest) {
-  return api<Project>("/api/v1/projects", { method: "POST", body: JSON.stringify(request) })
+type ProjectOptions = Pick<RequestInit, "signal">
+export function listProjects(options?: ProjectOptions) { return api<Project[]>("/api/v1/projects", options) }
+export function getProject(id: string, options?: ProjectOptions) { return api<Project>("/api/v1/projects/{id}", { ...options, pathParams: { id } }) }
+export function createProject(request: CreateProjectRequest, options?: ProjectOptions) {
+  return api<Project>("/api/v1/projects", { ...options, method: "POST", body: JSON.stringify(request) })
 }
-export function updateProject(id: string, request: UpdateProjectRequest) {
-  return api<Project>("/api/v1/projects/{id}", { pathParams: { id }, method: "PUT", body: JSON.stringify(request) })
+export function updateProject(id: string, request: UpdateProjectRequest, options?: ProjectOptions) {
+  return api<Project>("/api/v1/projects/{id}", { ...options, pathParams: { id }, method: "PUT", body: JSON.stringify(request) })
 }
-export function deleteProject(id: string) {
-  return api<void>("/api/v1/projects/{id}", { pathParams: { id }, method: "DELETE" })
+export function deleteProject(id: string, options?: ProjectOptions) {
+  return api<void>("/api/v1/projects/{id}", { ...options, pathParams: { id }, method: "DELETE" })
 }
 export function analyzeTopology(topology: BackendTopology) {
   return api<never>("/api/v1/analyze", { method: "POST", body: JSON.stringify({ topology }) })

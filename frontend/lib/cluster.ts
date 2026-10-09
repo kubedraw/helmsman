@@ -4,6 +4,7 @@ import type { NodeKind } from "./catalog"
 export interface K8sNodeData extends Record<string, unknown> {
   kind: NodeKind
   label: string
+  labels?: Record<string, string>
   config: Record<string, string | number>
   status: "idle" | "queued" | "provisioning" | "ready" | "error"
 }

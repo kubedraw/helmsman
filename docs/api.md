@@ -26,7 +26,9 @@ JWT передаётся в Authorization: Bearer TOKEN. Владение про
 
 ## DTO и пустые значения
 
-Имена JSON-полей используют snake_case. Node содержит id, type, name, необязательные ip, labels и properties; значения в labels/properties — строки, включая числовые настройки. Edge содержит id, source и target. Topology требует массивы nodes и edges. Все поддержанные type берутся из общего NodeType в спецификации.
+Имена JSON-полей используют snake_case. Node содержит id, type, name, необязательные ip, labels, properties, label и position; значения в labels/properties — строки, включая числовые настройки. Edge содержит id, source и target, необязательные source_handle/target_handle. Topology требует массивы nodes и edges и допускает viewport. Все поддержанные type берутся из общего NodeType в спецификации.
+
+Метаданные редактора добавлены в версию спецификации 1.1.0 с сохранением маршрутов /api/v1. label — отображаемое имя, name — имя хоста. position содержит x/y; viewport — x/y/zoom. Координаты ограничены ±1 000 000, zoom — от 0.01 до 10. Эти поля необязательны: сохранённые старые графы остаются совместимыми. UI восстанавливает отсутствующие координаты и значения настроек из каталога.
 
 Оболочка запросов validate/analyze/generate содержит topology. Generate дополнительно принимает kubernetes_version. Проверка формы запроса по OpenAPI предшествует бизнес-логике: отсутствующие обязательные поля, неизвестные поля, неверные типы и недопустимые значения возвращают 400. Проверка семантики топологии возвращает HTTP 200 с valid:false и непустым errors.
 
