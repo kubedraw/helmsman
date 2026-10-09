@@ -1,6 +1,6 @@
 import type { Edge } from "@xyflow/react"
 import type { FlowNode } from "@/lib/cluster"
-import { getToken } from "@/lib/auth"
+import { clearToken, getToken } from "@/lib/auth"
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api"
 
@@ -72,6 +72,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     },
   })
   if (!res.ok) {
+    if (res.status === 401) clearToken()
     const text = await res.text().catch(() => "")
     let message = text || `${res.status} ${res.statusText}`
     try {

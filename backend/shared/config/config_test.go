@@ -1,0 +1,85 @@
+package config
+
+import (
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func clearConfig(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"JWT_SECRET", "JWT_SECRET_FILE", "DB_PASSWORD", "DB_PASSWORD_FILE", "PORT", "DB_PORT", "REDIS_PORT", "HTTP_RATE_PER_MINUTE", "HTTP_RATE_BURST", "HTTP_MAX_BODY_BYTES", "JWT_EXPIRY", "JWT_ISSUER", "JWT_AUDIENCE"} {
+		t.Setenv(name, "")
+	}
+}
+
+func TestSecretsRequiredAndFileConfiguration(t *testing.T) {
+	clearConfig(t)
+	if _, err := Load(); err == nil {
+		t.Fatal("missing JWT secret accepted")
+	}
+	t.Setenv("JWT_SECRET", "secret")
+	if _, err := Load(); err == nil {
+		t.Fatal("weak JWT secret accepted")
+	}
+	t.Setenv("JWT_SECRET", "")
+	path := filepath.Join(t.TempDir(), "jwt")
+	if err := os.WriteFile(path, []byte(strings.Repeat("a", 48)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JWT_SECRET_FILE", path)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.JWTSecret != strings.Repeat("a", 48) || cfg.JWTIssuer != "helmsman-auth" || cfg.HTTPMaxBodyBytes != 1<<20 {
+		t.Fatal("file/default config failed")
+	}
+	if cfg.ValidateDatabase() == nil {
+		t.Fatal("empty DB password accepted")
+	}
+	cfg.DBPassword = "helmsman"
+	if cfg.ValidateDatabase() == nil {
+		t.Fatal("default DB password accepted")
+	}
+	cfg.DBPassword = "short"
+	if cfg.ValidateDatabase() == nil {
+		t.Fatal("weak DB password accepted")
+	}
+	cfg.DBPassword = "password with ' spaces & !"
+	u, err := url.Parse(cfg.DatabaseDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, _ := u.User.Password()
+	if pw != cfg.DBPassword {
+		t.Fatal("DSN corrupted password")
+	}
+	t.Setenv("JWT_SECRET", strings.Repeat("b", 48))
+	if _, err := Load(); err == nil {
+		t.Fatal("conflicting secret sources accepted")
+	}
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("JWT_SECRET_FILE", filepath.Join(t.TempDir(), "missing"))
+	if _, err := Load(); err == nil {
+		t.Fatal("missing secret file accepted")
+	}
+}
+
+func TestInvalidConfiguration(t *testing.T) {
+	for _, tc := range []struct{ key, value string }{
+		{"PORT", "70000"}, {"DB_PORT", "0"}, {"HTTP_MAX_BODY_BYTES", "0"}, {"HTTP_MAX_BODY_BYTES", "16777217"},
+		{"HTTP_RATE_PER_MINUTE", "-1"}, {"HTTP_RATE_BURST", "bad"}, {"JWT_EXPIRY", "0"}, {"JWT_EXPIRY", "25h"},
+	} {
+		t.Run(tc.key+tc.value, func(t *testing.T) {
+			clearConfig(t)
+			t.Setenv("JWT_SECRET", strings.Repeat("a", 48))
+			t.Setenv(tc.key, tc.value)
+			if _, err := Load(); err == nil {
+				t.Fatal("invalid configuration accepted")
+			}
+		})
+	}
+}

@@ -35,7 +35,8 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
   const { user, logout } = useAuth()
   const errors = issues.filter((i) => i.level === "error")
   const warnings = issues.filter((i) => i.level === "warning")
-  const canApply = nodeCount > 0 && errors.length === 0 && !running
+  const canWrite = user?.role === "editor" || user?.role === "admin"
+  const canApply = canWrite && nodeCount > 0 && errors.length === 0 && !running
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-sidebar px-4">
@@ -107,7 +108,7 @@ export function Topbar({ nodeCount, edgeCount, issues, running, onApply, onClear
           <Trash2 className="size-4" />
           Clear
         </Button>
-        <Button onClick={onApply} disabled={!canApply} size="sm" className="gap-1.5 font-medium">
+        <Button title={!canWrite ? "An editor or admin role is required" : undefined} onClick={onApply} disabled={!canApply} size="sm" className="gap-1.5 font-medium">
           {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
           {running ? "Provisioning…" : "Apply Infrastructure"}
         </Button>

@@ -10,6 +10,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/auth/handler"
 	"github.com/kubedraw/helmsman/backend/auth/repository"
 	"github.com/kubedraw/helmsman/backend/shared/config"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 
@@ -17,7 +18,11 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("Invalid configuration", "error", err)
+		os.Exit(1)
+	}
 	log := logger.New(cfg.Env)
 
 	log.Info("Starting auth service",
@@ -26,10 +31,11 @@ func main() {
 		slog.String("env", cfg.Env),
 	)
 
-	connStr := fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=disable",
-		cfg.DBHost, cfg.DBPort, cfg.DBUser, cfg.DBPassword, cfg.DBName,
-	)
+	if err := cfg.ValidateDatabase(); err != nil {
+		log.Error("Invalid database configuration", "error", err)
+		os.Exit(1)
+	}
+	connStr := cfg.DatabaseDSN()
 
 	db, err := sql.Open("postgres", connStr)
 	if err != nil {
@@ -57,14 +63,12 @@ func main() {
 	mux.HandleFunc("POST /auth/register", authHandler.Register)
 	mux.HandleFunc("POST /auth/login", authHandler.Login)
 
-	handler := middleware.RequestIDMiddleware()(mux)
-	handler = middleware.LoggerMiddleware(log)(handler)
-	handler = middleware.CORSMiddleware()(handler)
+	httpHandler := middleware.Stack(cfg, log, mux)
 
 	addr := fmt.Sprintf(":%d", cfg.Port+1) // auth на порту 8081
 	log.Info("Server starting", "address", addr)
 
-	if err := http.ListenAndServe(addr, handler); err != nil {
+	if err := httpx.NewServer(addr, httpHandler).ListenAndServe(); err != nil {
 		log.Error("Server failed", "error", err)
 		os.Exit(1)
 	}

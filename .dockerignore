@@ -1,0 +1,9 @@
+.git
+.agents
+**/node_modules
+**/.next
+**/secrets
+**/.env
+**/.env.local
+**/.env.*.local
+**/*.log

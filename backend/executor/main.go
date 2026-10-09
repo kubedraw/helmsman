@@ -2,43 +2,36 @@ package main
 
 import (
 	"log/slog"
-	"net/http"
+	"os"
 
+	"github.com/kubedraw/helmsman/backend/executor/handler"
 	"github.com/kubedraw/helmsman/backend/shared/config"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
-	"github.com/kubedraw/helmsman/backend/executor/handler"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("Invalid configuration", "error", err)
+		os.Exit(1)
+	}
 	log := logger.New(cfg.Env)
-
-	log.Info("Starting executor service",
-		slog.String("app", cfg.AppName),
-		slog.String("version", cfg.AppVersion),
-		slog.String("env", cfg.Env),
-	)
-
-	executorHandler := handler.NewExecutorHandler()
-
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok","service":"executor"}`))
-	})
-
-	mux.HandleFunc("POST /apply", executorHandler.Apply)
-
-	handler := middleware.RequestIDMiddleware()(mux)
-	handler = middleware.LoggerMiddleware(log)(handler)
-	handler = middleware.CORSMiddleware()(handler)
-
-	addr := ":8084"
-	log.Info("Server starting", "address", addr)
-
-	if err := http.ListenAndServe(addr, handler); err != nil {
+	if cfg.SSHKnownHostsFile == "" {
+		log.Error("SSH_KNOWN_HOSTS_FILE is required")
+		os.Exit(1)
+	}
+	callback, err := knownhosts.New(cfg.SSHKnownHostsFile)
+	if err != nil {
+		log.Error("Cannot load trusted SSH host keys", "error", err)
+		os.Exit(1)
+	}
+	executorHandler := handler.NewExecutorHandler(callback)
+	log.Info("Server starting", "address", ":8084")
+	if err := httpx.NewServer(":8084", middleware.Stack(cfg, log, executorHandler.Routes(cfg))).ListenAndServe(); err != nil {
 		log.Error("Server failed", "error", err)
+		os.Exit(1)
 	}
 }

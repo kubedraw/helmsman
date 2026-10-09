@@ -4,10 +4,10 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 
 	"github.com/kubedraw/helmsman/backend/shared/config"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/storage/handler"
@@ -17,7 +17,11 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("Invalid configuration", "error", err)
+		os.Exit(1)
+	}
 	log := logger.New(cfg.Env)
 	log.Info("Starting storage service",
 		slog.String("app", cfg.AppName),
@@ -25,10 +29,11 @@ func main() {
 		slog.String("env", cfg.Env),
 	)
 
-	connStr := fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=disable",
-		cfg.DBHost, cfg.DBPort, cfg.DBUser, cfg.DBPassword, cfg.DBName,
-	)
+	if err := cfg.ValidateDatabase(); err != nil {
+		log.Error("Invalid database configuration", "error", err)
+		os.Exit(1)
+	}
+	connStr := cfg.DatabaseDSN()
 
 	db, err := sql.Open("postgres", connStr)
 	if err != nil {
@@ -46,31 +51,14 @@ func main() {
 	projectRepo := repository.NewProjectRepository(db)
 	projectHandler := handler.NewProjectHandler(projectRepo)
 
-	mux := http.NewServeMux()
+	mux := projectHandler.Routes(cfg)
 
-	// Health — открытый
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"ok"}`))
-	})
-
-	// Защищённые маршруты (с проверкой JWT)
-	authMiddleware := middleware.AuthMiddleware(cfg.JWTSecret)
-	mux.Handle("POST /projects", authMiddleware(http.HandlerFunc(projectHandler.Create)))
-	mux.Handle("GET /projects", authMiddleware(http.HandlerFunc(projectHandler.List)))
-	mux.Handle("GET /projects/{id}", authMiddleware(http.HandlerFunc(projectHandler.GetByID)))
-	mux.Handle("PUT /projects/{id}", authMiddleware(http.HandlerFunc(projectHandler.Update)))
-	mux.Handle("DELETE /projects/{id}", authMiddleware(http.HandlerFunc(projectHandler.Delete)))
-
-	// Middleware для всех запросов
-	handler := middleware.RequestIDMiddleware()(mux)
-	handler = middleware.LoggerMiddleware(log)(handler)
-	handler = middleware.CORSMiddleware()(handler)
+	httpHandler := middleware.Stack(cfg, log, mux)
 
 	addr := fmt.Sprintf(":%d", cfg.Port)
 	log.Info("Server starting", slog.String("address", addr))
 
-	if err := http.ListenAndServe(addr, handler); err != nil {
+	if err := httpx.NewServer(addr, httpHandler).ListenAndServe(); err != nil {
 		log.Error("Server failed", slog.Any("error", err))
 		os.Exit(1)
 	}

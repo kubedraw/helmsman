@@ -1,11 +1,11 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/kubedraw/helmsman/backend/provisioner/generator"
 	"github.com/kubedraw/helmsman/backend/shared/errors"
+	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/topology/model"
 )
 
@@ -16,20 +16,19 @@ func NewProvisionerHandler() *ProvisionerHandler {
 }
 
 type GenerateRequest struct {
-	Topology           model.Topology `json:"topology"`
-	KubernetesVersion  string         `json:"kubernetes_version"`
+	Topology          model.Topology `json:"topology"`
+	KubernetesVersion string         `json:"kubernetes_version"`
 }
 
 type GenerateResponse struct {
-	KubeadmConfig string `json:"kubeadm_config"`
+	KubeadmConfig   string `json:"kubeadm_config"`
 	ProvisionScript string `json:"provision_script"`
-	JoinScript     string `json:"join_script"`
+	JoinScript      string `json:"join_script"`
 }
 
 func (h *ProvisionerHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	var req GenerateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, errors.NewBadRequest("invalid request body"))
+	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
 
@@ -40,9 +39,9 @@ func (h *ProvisionerHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := GenerateResponse{
-		KubeadmConfig:  kubeadmConfig,
+		KubeadmConfig:   kubeadmConfig,
 		ProvisionScript: generator.GenerateProvisionScript(),
-		JoinScript:     generator.GenerateJoinScript(),
+		JoinScript:      generator.GenerateJoinScript(),
 	}
 
 	writeJSON(w, http.StatusOK, resp)

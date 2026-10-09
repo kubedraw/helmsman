@@ -31,6 +31,7 @@ import {
   type FlowNode,
   type K8sNodeData,
 } from "@/lib/cluster"
+import { useAuth } from "@/components/auth-provider"
 import { generateFromTopology, toBackendTopology, validateTopologyRemote } from "@/lib/api"
 
 const nodeTypes: NodeTypes = { k8s: K8sNode }
@@ -74,6 +75,7 @@ const initialEdges: Edge[] = [
 ]
 
 function DesignerInner() {
+  const { user } = useAuth()
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -173,6 +175,7 @@ function DesignerInner() {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
   const onApply = useCallback(async () => {
+    if (user?.role !== "editor" && user?.role !== "admin") return
     setConsoleOpen(true)
     setRunning(true)
     setLogs([])
@@ -221,8 +224,10 @@ function DesignerInner() {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       pushLog(`✗ backend unreachable or failed: ${message}`, "error")
-      pushLog("Falling back to local command simulation…", "muted")
-      pushLog("")
+      setAllStatus("error")
+      animateEdges(false)
+      setRunning(false)
+      return
     }
 
     for (const step of computedSteps) {
@@ -240,7 +245,7 @@ function DesignerInner() {
     animateEdges(false)
     pushLog("Cluster bootstrap plan complete.", "success")
     setRunning(false)
-  }, [nodes, edges, animateEdges, setAllStatus, setStatus])
+  }, [nodes, edges, animateEdges, setAllStatus, setStatus, user?.role])
 
   const onClear = useCallback(() => {
     setNodes([])
