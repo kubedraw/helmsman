@@ -6,6 +6,8 @@ package api
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/oapi-codegen/runtime"
 )
 
 const (
@@ -15,6 +17,14 @@ const (
 // Defines values for ApplyResponseStatus.
 const (
 	Success ApplyResponseStatus = "success"
+)
+
+// Defines values for CatalogComponentCategory.
+const (
+	CatalogComponentCategoryCompute    CatalogComponentCategory = "compute"
+	CatalogComponentCategoryNetworking CatalogComponentCategory = "networking"
+	CatalogComponentCategoryPlatform   CatalogComponentCategory = "platform"
+	CatalogComponentCategoryStorage    CatalogComponentCategory = "storage"
 )
 
 // Defines values for ErrorCode.
@@ -41,16 +51,16 @@ const (
 
 // Defines values for NodeType.
 const (
-	Cni          NodeType = "cni"
-	ControlPlane NodeType = "control-plane"
-	Dns          NodeType = "dns"
-	Etcd         NodeType = "etcd"
-	Ingress      NodeType = "ingress"
-	LoadBalancer NodeType = "load-balancer"
-	Monitoring   NodeType = "monitoring"
-	Registry     NodeType = "registry"
-	Storage      NodeType = "storage"
-	Worker       NodeType = "worker"
+	NodeTypeCni          NodeType = "cni"
+	NodeTypeControlPlane NodeType = "control-plane"
+	NodeTypeDns          NodeType = "dns"
+	NodeTypeEtcd         NodeType = "etcd"
+	NodeTypeIngress      NodeType = "ingress"
+	NodeTypeLoadBalancer NodeType = "load-balancer"
+	NodeTypeMonitoring   NodeType = "monitoring"
+	NodeTypeRegistry     NodeType = "registry"
+	NodeTypeStorage      NodeType = "storage"
+	NodeTypeWorker       NodeType = "worker"
 )
 
 // Defines values for Role.
@@ -58,6 +68,24 @@ const (
 	Admin  Role = "admin"
 	Editor Role = "editor"
 	Viewer Role = "viewer"
+)
+
+// Defines values for SettingSchemaFormat.
+const (
+	Cidr     SettingSchemaFormat = "cidr"
+	Hostname SettingSchemaFormat = "hostname"
+	Ipv4     SettingSchemaFormat = "ipv4"
+)
+
+// Defines values for SettingSchemaType.
+const (
+	Integer SettingSchemaType = "integer"
+	String  SettingSchemaType = "string"
+)
+
+// Defines values for SettingsSchemaType.
+const (
+	Object SettingsSchemaType = "object"
 )
 
 // APIError defines model for APIError.
@@ -96,8 +124,47 @@ type CNI struct {
 // Catalog defines model for Catalog.
 type Catalog struct {
 	CNIs               []CNI               `json:"cnis"`
+	CompatibilityRules []CompatibilityRule `json:"compatibility_rules"`
+	Components         []CatalogComponent  `json:"components"`
 	HelmCharts         []HelmChart         `json:"helm_charts"`
 	KubernetesVersions []KubernetesVersion `json:"kubernetes_versions"`
+	Revision           string              `json:"revision"`
+}
+
+// CatalogComponent defines model for CatalogComponent.
+type CatalogComponent struct {
+	Category       CatalogComponentCategory `json:"category"`
+	Description    string                   `json:"description"`
+	Kind           NodeType                 `json:"kind"`
+	Label          string                   `json:"label"`
+	PropertyOrder  []string                 `json:"property_order"`
+	Requires       []NodeType               `json:"requires"`
+	SettingsSchema SettingsSchema           `json:"settings_schema"`
+	Short          string                   `json:"short"`
+	VariantField   string                   `json:"variant_field,omitempty"`
+	VersionField   string                   `json:"version_field,omitempty"`
+	Versions       []ComponentVersion       `json:"versions"`
+}
+
+// CatalogComponentCategory defines model for CatalogComponent.Category.
+type CatalogComponentCategory string
+
+// CompatibilityRule defines model for CompatibilityRule.
+type CompatibilityRule struct {
+	AllowedValues []string `json:"allowed_values"`
+	Component     NodeType `json:"component"`
+	Field         string   `json:"field"`
+	Message       string   `json:"message"`
+	WhenField     string   `json:"when_field"`
+	WhenValue     string   `json:"when_value"`
+}
+
+// ComponentVersion defines model for ComponentVersion.
+type ComponentVersion struct {
+	KubernetesMinors []string `json:"kubernetes_minors"`
+	SourceUrl        string   `json:"source_url"`
+	Variant          string   `json:"variant,omitempty"`
+	Version          string   `json:"version"`
 }
 
 // CreateProjectRequest defines model for CreateProjectRequest.
@@ -232,6 +299,49 @@ type RegisterResponse struct {
 // Role defines model for Role.
 type Role string
 
+// SettingSchema defines model for SettingSchema.
+type SettingSchema struct {
+	Default     SettingSchema_Default `json:"default"`
+	Description string                `json:"description,omitempty"`
+	Enum        []string              `json:"enum,omitempty"`
+	Format      SettingSchemaFormat   `json:"format,omitempty"`
+	MaxLength   *int                  `json:"maxLength,omitempty"`
+	Maximum     *float64              `json:"maximum,omitempty"`
+	MinLength   *int                  `json:"minLength,omitempty"`
+	Minimum     *float64              `json:"minimum,omitempty"`
+	Title       string                `json:"title"`
+	Type        SettingSchemaType     `json:"type"`
+}
+
+// SettingSchemaDefault0 defines model for .
+type SettingSchemaDefault0 = string
+
+// SettingSchemaDefault1 defines model for .
+type SettingSchemaDefault1 = int
+
+// SettingSchema_Default defines model for SettingSchema.Default.
+type SettingSchema_Default struct {
+	union json.RawMessage
+}
+
+// SettingSchemaFormat defines model for SettingSchema.Format.
+type SettingSchemaFormat string
+
+// SettingSchemaType defines model for SettingSchema.Type.
+type SettingSchemaType string
+
+// SettingsSchema defines model for SettingsSchema.
+type SettingsSchema struct {
+	// AdditionalProperties Unknown legacy configuration keys are preserved.
+	AdditionalProperties bool                     `json:"additionalProperties"`
+	Properties           map[string]SettingSchema `json:"properties"`
+	Required             []string                 `json:"required"`
+	Type                 SettingsSchemaType       `json:"type"`
+}
+
+// SettingsSchemaType defines model for SettingsSchema.Type.
+type SettingsSchemaType string
+
 // StoredTopology defines model for StoredTopology.
 type StoredTopology = json.RawMessage
 
@@ -293,3 +403,65 @@ type UpdateProjectJSONRequestBody = UpdateProjectRequest
 
 // ValidateTopologyJSONRequestBody defines body for ValidateTopology for application/json ContentType.
 type ValidateTopologyJSONRequestBody = ValidateRequest
+
+// AsSettingSchemaDefault0 returns the union data inside the SettingSchema_Default as a SettingSchemaDefault0
+func (t SettingSchema_Default) AsSettingSchemaDefault0() (SettingSchemaDefault0, error) {
+	var body SettingSchemaDefault0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSettingSchemaDefault0 overwrites any union data inside the SettingSchema_Default as the provided SettingSchemaDefault0
+func (t *SettingSchema_Default) FromSettingSchemaDefault0(v SettingSchemaDefault0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSettingSchemaDefault0 performs a merge with any union data inside the SettingSchema_Default, using the provided SettingSchemaDefault0
+func (t *SettingSchema_Default) MergeSettingSchemaDefault0(v SettingSchemaDefault0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSettingSchemaDefault1 returns the union data inside the SettingSchema_Default as a SettingSchemaDefault1
+func (t SettingSchema_Default) AsSettingSchemaDefault1() (SettingSchemaDefault1, error) {
+	var body SettingSchemaDefault1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSettingSchemaDefault1 overwrites any union data inside the SettingSchema_Default as the provided SettingSchemaDefault1
+func (t *SettingSchema_Default) FromSettingSchemaDefault1(v SettingSchemaDefault1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSettingSchemaDefault1 performs a merge with any union data inside the SettingSchema_Default, using the provided SettingSchemaDefault1
+func (t *SettingSchema_Default) MergeSettingSchemaDefault1(v SettingSchemaDefault1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SettingSchema_Default) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SettingSchema_Default) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}

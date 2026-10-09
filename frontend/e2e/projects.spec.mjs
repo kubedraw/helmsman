@@ -1,5 +1,8 @@
 import { test, expect } from "@playwright/test"
+import { readFileSync } from "node:fs"
 import { randomUUID } from "node:crypto"
+
+const catalog = JSON.parse(readFileSync(new URL("../../backend/shared/catalog/catalog.json", import.meta.url), "utf8"))
 
 const userId = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
 const requestId = "7306d6c4-f70f-494c-85a5-1c17c684871a"
@@ -19,6 +22,7 @@ async function fixture(page, { role = "editor", projects = [] } = {}) {
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
+    if (path === "/api/v1/catalog") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(catalog) })
     if (!path.startsWith("/api/v1/projects")) {
       throw new Error("Unexpected API request: " + path)
     }

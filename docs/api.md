@@ -19,7 +19,7 @@
 | POST | /analyze | Любая роль | 501, функция пока не реализована |
 | POST | /generate | editor/admin | 200, kubeadm_config/provision_script/join_script |
 | POST | /apply | editor/admin | 200, status/stdout/stderr |
-| GET | /catalog | Любая роль | 200, kubernetes_versions/cnis/helm_charts |
+| GET | /catalog | Любая роль | 200, revision/components/compatibility_rules и прежние списки версий |
 | GET | /openapi.yaml | Без JWT | 200, спецификация YAML |
 
 JWT передаётся в Authorization: Bearer TOKEN. Владение проектом проверяется независимо от роли; чужой и отсутствующий проект возвращают 404. Ограничения запросов и SSH сохраняются. Apply исполняет одну SSH-команду; выполнение всего графа пока не подключено.
@@ -35,6 +35,14 @@ JWT передаётся в Authorization: Bearer TOKEN. Владение про
 Пустые списки возвращаются как [], включая errors при успешной валидации. Сохранённая топология проекта может быть null, если граф не задан. PUT обновляет только переданные поля: отсутствующее поле сохраняет прежнее значение, description:"" очищает описание, topology:null очищает граф. name:null и name:"" не принимаются.
 
 Register требует минимум 10 Unicode-символов и максимум 72 UTF-8 байта пароля. Login сохраняет возможность входа старых пользователей с более короткими паролями. Email нормализуется удалением пробелов по краям и проверяется auth-сервисом.
+
+## Каталог компонентов
+
+GET /catalog содержит revision, components и compatibility_rules. Компонент задаёт kind, label/short/description/category, settings_schema, property_order, requires, версии и необязательные version_field/variant_field. SettingsSchema — описанное подмножество JSON Schema; существующие settings передаются строками в Node.properties. Прежние kubernetes_versions, cnis и helm_charts сохраняются.
+
+Схемы, версии и совместимость добавлены в OpenAPI 1.2.0. /validate дополняет проверку графа ограничениями каталога. /generate отклоняет несовместимые настройки с 400 validation_failed и details; явный kubernetes_version проверяется как эффективная версия всех control-plane. Отсутствующее известное поле использует default каталога, явная пустая строка проверяется как введённое значение.
+
+[Схемы, совместимость, Inspector и обновление каталога](catalog.md).
 
 ## Ошибки
 

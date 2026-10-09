@@ -1,0 +1,772 @@
+{
+  "revision": "2026-10-09.1",
+  "components": [
+    {
+      "kind": "control-plane",
+      "label": "Control Plane",
+      "short": "kube-apiserver",
+      "category": "compute",
+      "description": "Runs kube-apiserver, controller-manager and scheduler. Bootstrapped with kubeadm init.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "title": "Hostname",
+            "default": "cp-01",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "hostname"
+          },
+          "ip": {
+            "type": "string",
+            "title": "Advertise Address",
+            "default": "10.0.0.10",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "ipv4"
+          },
+          "k8sVersion": {
+            "type": "string",
+            "title": "Kubernetes Version",
+            "default": "1.36.5",
+            "enum": [
+              "1.36.5",
+              "1.35.9",
+              "1.37.1"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "podCidr": {
+            "type": "string",
+            "title": "Pod Network CIDR",
+            "default": "10.244.0.0/16",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "cidr"
+          },
+          "svcCidr": {
+            "type": "string",
+            "title": "Service CIDR",
+            "default": "10.96.0.0/12",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "cidr"
+          },
+          "cri": {
+            "type": "string",
+            "title": "Container Runtime",
+            "default": "containerd",
+            "enum": [
+              "containerd",
+              "cri-o"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "hostname",
+          "ip",
+          "k8sVersion",
+          "podCidr",
+          "svcCidr",
+          "cri"
+        ]
+      },
+      "property_order": [
+        "hostname",
+        "ip",
+        "k8sVersion",
+        "podCidr",
+        "svcCidr",
+        "cri"
+      ],
+      "versions": [
+        {
+          "version": "1.36.5",
+          "kubernetes_minors": [
+            "1.36"
+          ],
+          "source_url": "https://kubernetes.io/releases/"
+        },
+        {
+          "version": "1.35.9",
+          "kubernetes_minors": [
+            "1.35"
+          ],
+          "source_url": "https://kubernetes.io/releases/"
+        },
+        {
+          "version": "1.37.1",
+          "kubernetes_minors": [
+            "1.37"
+          ],
+          "source_url": "https://kubernetes.io/releases/"
+        }
+      ],
+      "requires": [],
+      "version_field": "k8sVersion"
+    },
+    {
+      "kind": "worker",
+      "label": "Worker Node",
+      "short": "kubelet + kube-proxy",
+      "category": "compute",
+      "description": "Runs workloads via kubelet. Joins the cluster with kubeadm join.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "title": "Hostname",
+            "default": "worker-01",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "hostname"
+          },
+          "ip": {
+            "type": "string",
+            "title": "Node IP",
+            "default": "10.0.0.20",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "ipv4"
+          },
+          "cpu": {
+            "type": "integer",
+            "title": "vCPU",
+            "default": 4,
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "memory": {
+            "type": "integer",
+            "title": "Memory (GB)",
+            "default": 16,
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "role": {
+            "type": "string",
+            "title": "Workload Label",
+            "default": "general",
+            "enum": [
+              "general",
+              "gpu",
+              "memory-optimized",
+              "spot"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "hostname",
+          "ip",
+          "cpu",
+          "memory",
+          "role"
+        ]
+      },
+      "property_order": [
+        "hostname",
+        "ip",
+        "cpu",
+        "memory",
+        "role"
+      ],
+      "versions": [],
+      "requires": [
+        "control-plane"
+      ]
+    },
+    {
+      "kind": "etcd",
+      "label": "etcd Member",
+      "short": "key-value store",
+      "category": "compute",
+      "description": "Distributed key-value store holding all cluster state. Use odd quorum counts.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "title": "Hostname",
+            "default": "etcd-01",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "hostname"
+          },
+          "ip": {
+            "type": "string",
+            "title": "Peer Address",
+            "default": "10.0.0.30",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "ipv4"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Topology",
+            "default": "stacked",
+            "enum": [
+              "stacked",
+              "external"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "dataDir": {
+            "type": "string",
+            "title": "Data Dir",
+            "default": "/var/lib/etcd",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "hostname",
+          "ip",
+          "mode",
+          "dataDir"
+        ]
+      },
+      "property_order": [
+        "hostname",
+        "ip",
+        "mode",
+        "dataDir"
+      ],
+      "versions": [],
+      "requires": [
+        "control-plane"
+      ]
+    },
+    {
+      "kind": "load-balancer",
+      "label": "Load Balancer",
+      "short": "API VIP / HAProxy",
+      "category": "networking",
+      "description": "Fronts the control plane endpoint for HA. Required for multi control-plane.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "title": "Hostname",
+            "default": "lb-01",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "hostname"
+          },
+          "vip": {
+            "type": "string",
+            "title": "Virtual IP",
+            "default": "10.0.0.5",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "ipv4"
+          },
+          "port": {
+            "type": "integer",
+            "title": "Port",
+            "default": 6443,
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "engine": {
+            "type": "string",
+            "title": "Engine",
+            "default": "haproxy",
+            "enum": [
+              "haproxy",
+              "nginx",
+              "keepalived"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "hostname",
+          "vip",
+          "port",
+          "engine"
+        ]
+      },
+      "property_order": [
+        "hostname",
+        "vip",
+        "port",
+        "engine"
+      ],
+      "versions": [],
+      "requires": [
+        "control-plane"
+      ]
+    },
+    {
+      "kind": "cni",
+      "label": "CNI Plugin",
+      "short": "pod networking",
+      "category": "networking",
+      "description": "Container Network Interface providing pod-to-pod connectivity and policy.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "default": "calico",
+            "enum": [
+              "calico",
+              "cilium"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "podCidr": {
+            "type": "string",
+            "title": "Pod CIDR",
+            "default": "10.244.0.0/16",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "cidr"
+          },
+          "encapsulation": {
+            "type": "string",
+            "title": "Encapsulation",
+            "default": "vxlan",
+            "enum": [
+              "vxlan",
+              "ipip",
+              "none"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "version": {
+            "type": "string",
+            "title": "Component Version",
+            "default": "3.33.0",
+            "enum": [
+              "3.33.0",
+              "1.20.2"
+            ]
+          }
+        },
+        "required": [
+          "provider",
+          "podCidr",
+          "encapsulation",
+          "version"
+        ]
+      },
+      "property_order": [
+        "provider",
+        "podCidr",
+        "encapsulation",
+        "version"
+      ],
+      "versions": [
+        {
+          "version": "3.33.0",
+          "variant": "calico",
+          "kubernetes_minors": [
+            "1.35",
+            "1.36",
+            "1.37"
+          ],
+          "source_url": "https://docs.tigera.io/calico/latest/getting-started/kubernetes/requirements"
+        },
+        {
+          "version": "1.20.2",
+          "variant": "cilium",
+          "kubernetes_minors": [
+            "1.35",
+            "1.36"
+          ],
+          "source_url": "https://docs.cilium.io/en/stable/network/kubernetes/requirements/"
+        }
+      ],
+      "requires": [
+        "control-plane"
+      ],
+      "version_field": "version",
+      "variant_field": "provider"
+    },
+    {
+      "kind": "ingress",
+      "label": "Ingress Controller",
+      "short": "L7 routing",
+      "category": "networking",
+      "description": "Routes external HTTP/S traffic to services inside the cluster.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "default": "traefik",
+            "enum": [
+              "traefik"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "replicas": {
+            "type": "integer",
+            "title": "Replicas",
+            "default": 2,
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "tls": {
+            "type": "string",
+            "title": "TLS",
+            "default": "manual",
+            "enum": [
+              "cert-manager",
+              "manual",
+              "none"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "version": {
+            "type": "string",
+            "title": "Component Version",
+            "default": "41.7.0",
+            "enum": [
+              "41.7.0"
+            ]
+          }
+        },
+        "required": [
+          "provider",
+          "replicas",
+          "tls",
+          "version"
+        ]
+      },
+      "property_order": [
+        "provider",
+        "replicas",
+        "tls",
+        "version"
+      ],
+      "versions": [
+        {
+          "version": "41.7.0",
+          "variant": "traefik",
+          "kubernetes_minors": [
+            "1.35",
+            "1.36",
+            "1.37"
+          ],
+          "source_url": "https://github.com/traefik/traefik-helm-chart/blob/v41.7.0/traefik/Chart.yaml"
+        }
+      ],
+      "requires": [
+        "control-plane"
+      ],
+      "version_field": "version",
+      "variant_field": "provider"
+    },
+    {
+      "kind": "storage",
+      "label": "Storage Class",
+      "short": "persistent volumes",
+      "category": "storage",
+      "description": "Backing storage for persistent volume claims across the cluster.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "provisioner": {
+            "type": "string",
+            "title": "Provisioner",
+            "default": "longhorn",
+            "enum": [
+              "longhorn"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "capacity": {
+            "type": "integer",
+            "title": "Capacity (GB)",
+            "default": 500,
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "reclaim": {
+            "type": "string",
+            "title": "Reclaim Policy",
+            "default": "Retain",
+            "enum": [
+              "Retain",
+              "Delete"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "version": {
+            "type": "string",
+            "title": "Component Version",
+            "default": "1.13.0",
+            "enum": [
+              "1.13.0"
+            ]
+          }
+        },
+        "required": [
+          "provisioner",
+          "capacity",
+          "reclaim",
+          "version"
+        ]
+      },
+      "property_order": [
+        "provisioner",
+        "capacity",
+        "reclaim",
+        "version"
+      ],
+      "versions": [
+        {
+          "version": "1.13.0",
+          "variant": "longhorn",
+          "kubernetes_minors": [
+            "1.35",
+            "1.36",
+            "1.37"
+          ],
+          "source_url": "https://github.com/longhorn/longhorn/releases/tag/v1.13.0"
+        }
+      ],
+      "requires": [
+        "control-plane"
+      ],
+      "version_field": "version",
+      "variant_field": "provisioner"
+    },
+    {
+      "kind": "registry",
+      "label": "Image Registry",
+      "short": "OCI artifacts",
+      "category": "platform",
+      "description": "Private container registry mirrored for cluster image pulls.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Registry Host",
+            "default": "registry.local",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "hostname"
+          },
+          "port": {
+            "type": "integer",
+            "title": "Port",
+            "default": 5000,
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "backend": {
+            "type": "string",
+            "title": "Backend",
+            "default": "harbor",
+            "enum": [
+              "harbor",
+              "distribution",
+              "zot"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "backend"
+        ]
+      },
+      "property_order": [
+        "host",
+        "port",
+        "backend"
+      ],
+      "versions": [],
+      "requires": [
+        "control-plane"
+      ]
+    },
+    {
+      "kind": "dns",
+      "label": "Cluster DNS",
+      "short": "CoreDNS",
+      "category": "platform",
+      "description": "Service discovery for the cluster. CoreDNS ships with kubeadm by default.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "domain": {
+            "type": "string",
+            "title": "Cluster Domain",
+            "default": "cluster.local",
+            "minLength": 1,
+            "maxLength": 255,
+            "format": "hostname"
+          },
+          "replicas": {
+            "type": "integer",
+            "title": "Replicas",
+            "default": 2,
+            "minimum": 1,
+            "maximum": 1048576
+          }
+        },
+        "required": [
+          "domain",
+          "replicas"
+        ]
+      },
+      "property_order": [
+        "domain",
+        "replicas"
+      ],
+      "versions": [],
+      "requires": [
+        "control-plane"
+      ]
+    },
+    {
+      "kind": "monitoring",
+      "label": "Observability",
+      "short": "Prometheus stack",
+      "category": "platform",
+      "description": "Metrics, dashboards and alerting for the cluster control loop.",
+      "settings_schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "stack": {
+            "type": "string",
+            "title": "Stack",
+            "default": "kube-prometheus",
+            "enum": [
+              "kube-prometheus",
+              "grafana-loki",
+              "victoria-metrics"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "retention": {
+            "type": "integer",
+            "title": "Retention (days)",
+            "default": 15,
+            "minimum": 1,
+            "maximum": 1048576
+          }
+        },
+        "required": [
+          "stack",
+          "retention"
+        ]
+      },
+      "property_order": [
+        "stack",
+        "retention"
+      ],
+      "versions": [],
+      "requires": [
+        "control-plane"
+      ]
+    }
+  ],
+  "compatibility_rules": [
+    {
+      "component": "cni",
+      "field": "encapsulation",
+      "when_field": "provider",
+      "when_value": "calico",
+      "allowed_values": [
+        "vxlan",
+        "ipip",
+        "none"
+      ],
+      "message": "Calico supports vxlan, ipip or none in this catalog."
+    },
+    {
+      "component": "cni",
+      "field": "encapsulation",
+      "when_field": "provider",
+      "when_value": "cilium",
+      "allowed_values": [
+        "vxlan",
+        "none"
+      ],
+      "message": "Cilium does not support IP-in-IP encapsulation in this catalog."
+    }
+  ],
+  "kubernetes_versions": [
+    {
+      "version": "v1.36.5",
+      "stable": true
+    },
+    {
+      "version": "v1.35.9",
+      "stable": true
+    },
+    {
+      "version": "v1.37.1",
+      "stable": true
+    }
+  ],
+  "cnis": [
+    {
+      "name": "calico",
+      "description": "Container Network Interface providing pod-to-pod connectivity and policy.",
+      "versions": [
+        "v3.33.0"
+      ]
+    },
+    {
+      "name": "cilium",
+      "description": "Container Network Interface providing pod-to-pod connectivity and policy.",
+      "versions": [
+        "v1.20.2"
+      ]
+    }
+  ],
+  "helm_charts": [
+    {
+      "name": "traefik",
+      "description": "Routes external HTTP/S traffic to services inside the cluster.",
+      "versions": [
+        "41.7.0"
+      ]
+    },
+    {
+      "name": "longhorn",
+      "description": "Backing storage for persistent volume claims across the cluster.",
+      "versions": [
+        "1.13.0"
+      ]
+    }
+  ]
+}

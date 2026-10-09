@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/catalog"
 	"github.com/kubedraw/helmsman/backend/topology/model"
 )
 
@@ -12,7 +13,7 @@ type ValidationError = api.FieldError
 type ValidationResult = api.ValidateResponse
 
 func Validate(topology *model.Topology) ValidationResult {
-	errors := make([]ValidationError, 0)
+	errors := catalog.Validate(topology)
 
 	// 1. Проверка: есть хотя бы одна control-plane
 	cpCount := 0

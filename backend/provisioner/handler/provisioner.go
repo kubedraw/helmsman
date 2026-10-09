@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"maps"
 	"net/http"
 
 	"github.com/kubedraw/helmsman/backend/provisioner/generator"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/catalog"
 	"github.com/kubedraw/helmsman/backend/shared/errors"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 )
@@ -21,6 +23,25 @@ type GenerateResponse = api.GenerateResponse
 func (h *ProvisionerHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	var req GenerateRequest
 	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	// Validate the effective version, including an explicit generation override.
+	effective := req.Topology
+	if req.KubernetesVersion != "" {
+		effective.Nodes = append([]api.Node{}, effective.Nodes...)
+		for i := range effective.Nodes {
+			if effective.Nodes[i].Type == api.NodeTypeControlPlane {
+				effective.Nodes[i].Properties = maps.Clone(effective.Nodes[i].Properties)
+				if effective.Nodes[i].Properties == nil {
+					effective.Nodes[i].Properties = map[string]string{}
+				}
+				effective.Nodes[i].Properties["k8sVersion"] = req.KubernetesVersion
+			}
+		}
+	}
+	if issues := catalog.Validate(&effective); len(issues) > 0 {
+		httpx.WriteErrorCode(w, http.StatusBadRequest, api.ValidationFailed, "settings do not match the server catalog", issues...)
 		return
 	}
 
