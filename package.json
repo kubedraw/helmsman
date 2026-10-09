@@ -4,6 +4,11 @@
   "scripts": {
     "dev": "pnpm --dir frontend dev",
     "backend:up": "pnpm --dir frontend backend:up",
-    "backend:down": "pnpm --dir frontend backend:down"
+    "backend:down": "pnpm --dir frontend backend:down",
+    "lint": "pnpm --dir frontend lint",
+    "typecheck": "pnpm --dir frontend typecheck",
+    "test": "pnpm --dir frontend test",
+    "build": "pnpm --dir frontend build",
+    "check:backend": "bash scripts/check-backend.sh"
   }
 }

@@ -6,16 +6,17 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react"
 import {
-  AUTH_CLEARED_EVENT,
   clearToken,
   getToken,
+  getServerToken,
   loginRequest,
   registerRequest,
   setToken,
+  subscribeToken,
   userFromToken,
   type AuthUser,
 } from "@/lib/auth"
@@ -31,28 +32,19 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null)
-  const [ready, setReady] = useState(false)
+  const token = useSyncExternalStore<string | null | undefined>(subscribeToken, getToken, getServerToken)
+  const ready = token !== undefined
+  const user = useMemo(() => token ? userFromToken(token) : null, [token])
 
   useEffect(() => {
-    const onCleared = () => setUser(null)
-    window.addEventListener(AUTH_CLEARED_EVENT, onCleared)
-    const token = getToken()
-    if (token) {
-      const parsed = userFromToken(token)
-      if (parsed) setUser(parsed)
-      else clearToken()
-    }
-    setReady(true)
-    return () => window.removeEventListener(AUTH_CLEARED_EVENT, onCleared)
-  }, [])
+    if (token && !user) clearToken()
+  }, [token, user])
 
   const login = useCallback(async (email: string, password: string) => {
     const { token } = await loginRequest(email, password)
     const parsed = userFromToken(token)
     if (!parsed) throw new Error("Received an invalid token")
     setToken(token)
-    setUser(parsed)
   }, [])
 
   const register = useCallback(
@@ -65,7 +57,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     clearToken()
-    setUser(null)
   }, [])
 
   useEffect(() => {

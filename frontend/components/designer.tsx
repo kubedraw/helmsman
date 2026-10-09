@@ -87,7 +87,7 @@ function DesignerInner() {
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId])
   const issues = useMemo(() => validateTopology(nodes, edges), [nodes, edges])
-  const steps = useMemo(() => generateCommands(nodes, edges), [nodes, edges])
+  const steps = useMemo(() => generateCommands(nodes), [nodes])
   const yaml = useMemo(() => generateClusterYaml(nodes), [nodes])
 
   const onConnect = useCallback(
@@ -181,7 +181,7 @@ function DesignerInner() {
     setLogs([])
     animateEdges(true)
 
-    const computedSteps = generateCommands(nodes, edges)
+    const computedSteps = generateCommands(nodes)
     const topology = toBackendTopology(nodes, edges)
 
     pushLog("helmsman apply — sending topology properties to backend", "muted")
