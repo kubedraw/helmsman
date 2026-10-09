@@ -6,10 +6,12 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/catalog"
 	"github.com/kubedraw/helmsman/backend/topology/model"
 )
 
-const kubeadmTemplate = `apiVersion: kubeadm.k8s.io/v1beta3
+const kubeadmTemplate = `apiVersion: kubeadm.k8s.io/v1beta4
 kind: InitConfiguration
 localAPIEndpoint:
   advertiseAddress: {{.ControlPlaneIP}}
@@ -17,7 +19,7 @@ localAPIEndpoint:
 nodeRegistration:
   criSocket: "unix:///run/{{.CRI}}/{{.CRI}}.sock"
 ---
-apiVersion: kubeadm.k8s.io/v1beta3
+apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 kubernetesVersion: {{.KubernetesVersion}}
 controlPlaneEndpoint: "{{.ControlPlaneEndpoint}}"
@@ -74,7 +76,7 @@ func GenerateKubeadmConfig(topology *model.Topology, version string) (string, er
 
 	k8sVersion := version
 	if k8sVersion == "" {
-		k8sVersion = cp.Prop("k8sVersion", "v1.28.0")
+		k8sVersion = cp.Prop("k8sVersion", catalog.DefaultProperty(api.NodeTypeControlPlane, "k8sVersion"))
 	}
 	if !strings.HasPrefix(k8sVersion, "v") {
 		k8sVersion = "v" + k8sVersion

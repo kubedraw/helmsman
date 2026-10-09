@@ -1,298 +1,82 @@
 import type { components } from "./api.generated"
-import {
-  Server,
-  Cpu,
-  Database,
-  Network,
-  HardDrive,
-  Boxes,
-  Shield,
-  Globe,
-  Workflow,
-  Container,
-  Radio,
-  GaugeCircle,
-  type LucideIcon,
-} from "lucide-react"
+import { Server, Cpu, Database, Network, HardDrive, Boxes, Shield, Globe, Workflow, Container, Radio, GaugeCircle, type LucideIcon } from "lucide-react"
 
 export type NodeKind = components["schemas"]["NodeType"]
-
-export type NodeCategory = "compute" | "networking" | "storage" | "platform"
-
-export interface ConfigField {
+export type Catalog = components["schemas"]["Catalog"]
+export type CatalogComponent = components["schemas"]["CatalogComponent"]
+export type SettingSchema = components["schemas"]["SettingSchema"]
+export type NodeCategory = CatalogComponent["category"]
+export interface ConfigField extends SettingSchema {
   key: string
   label: string
-  type: "text" | "number" | "select"
-  default: string | number
-  options?: string[]
-  hint?: string
+  inputType: "text" | "number" | "select"
 }
-
-export interface ComponentSpec {
-  kind: NodeKind
-  label: string
-  short: string
-  category: NodeCategory
+export interface ComponentSpec extends CatalogComponent {
   icon: LucideIcon
-  /** oklch hue token name used for accent */
   accent: "primary" | "success" | "warning" | "info" | "destructive"
-  description: string
   fields: ConfigField[]
 }
+export type CatalogByKind = Record<NodeKind, ComponentSpec>
 
-export const CATEGORY_LABELS: Record<NodeCategory, string> = {
-  compute: "Compute",
-  networking: "Networking",
-  storage: "Storage",
-  platform: "Platform",
+// Only presentation belongs to the client. Definitions, defaults and choices come from the API.
+const PRESENTATION: Record<NodeKind, Pick<ComponentSpec, "icon" | "accent">> = {
+  "control-plane": { icon: Cpu, accent: "primary" },
+  worker: { icon: Server, accent: "info" },
+  etcd: { icon: Database, accent: "warning" },
+  "load-balancer": { icon: Network, accent: "info" },
+  cni: { icon: Workflow, accent: "primary" },
+  ingress: { icon: Globe, accent: "success" },
+  storage: { icon: HardDrive, accent: "warning" },
+  registry: { icon: Container, accent: "info" },
+  dns: { icon: Radio, accent: "primary" },
+  monitoring: { icon: GaugeCircle, accent: "success" },
 }
+export const CATEGORY_LABELS: Record<NodeCategory, string> = { compute: "Compute", networking: "Networking", storage: "Storage", platform: "Platform" }
 
-export const COMPONENT_CATALOG: ComponentSpec[] = [
-  {
-    kind: "control-plane",
-    label: "Control Plane",
-    short: "kube-apiserver",
-    category: "compute",
-    icon: Cpu,
-    accent: "primary",
-    description:
-      "Runs kube-apiserver, controller-manager and scheduler. Bootstrapped with kubeadm init.",
-    fields: [
-      { key: "hostname", label: "Hostname", type: "text", default: "cp-01" },
-      { key: "ip", label: "Advertise Address", type: "text", default: "10.0.0.10" },
-      {
-        key: "k8sVersion",
-        label: "Kubernetes Version",
-        type: "select",
-        default: "1.31.0",
-        options: ["1.31.0", "1.30.4", "1.29.8", "1.28.13"],
-      },
-      { key: "podCidr", label: "Pod Network CIDR", type: "text", default: "10.244.0.0/16" },
-      { key: "svcCidr", label: "Service CIDR", type: "text", default: "10.96.0.0/12" },
-      {
-        key: "cri",
-        label: "Container Runtime",
-        type: "select",
-        default: "containerd",
-        options: ["containerd", "cri-o"],
-      },
-    ],
-  },
-  {
-    kind: "worker",
-    label: "Worker Node",
-    short: "kubelet + kube-proxy",
-    category: "compute",
-    icon: Server,
-    accent: "info",
-    description: "Runs workloads via kubelet. Joins the cluster with kubeadm join.",
-    fields: [
-      { key: "hostname", label: "Hostname", type: "text", default: "worker-01" },
-      { key: "ip", label: "Node IP", type: "text", default: "10.0.0.20" },
-      { key: "cpu", label: "vCPU", type: "number", default: 4 },
-      { key: "memory", label: "Memory (GB)", type: "number", default: 16 },
-      {
-        key: "role",
-        label: "Workload Label",
-        type: "select",
-        default: "general",
-        options: ["general", "gpu", "memory-optimized", "spot"],
-      },
-    ],
-  },
-  {
-    kind: "etcd",
-    label: "etcd Member",
-    short: "key-value store",
-    category: "compute",
-    icon: Database,
-    accent: "warning",
-    description: "Distributed key-value store holding all cluster state. Use odd quorum counts.",
-    fields: [
-      { key: "hostname", label: "Hostname", type: "text", default: "etcd-01" },
-      { key: "ip", label: "Peer Address", type: "text", default: "10.0.0.30" },
-      {
-        key: "mode",
-        label: "Topology",
-        type: "select",
-        default: "stacked",
-        options: ["stacked", "external"],
-      },
-      { key: "dataDir", label: "Data Dir", type: "text", default: "/var/lib/etcd" },
-    ],
-  },
-  {
-    kind: "load-balancer",
-    label: "Load Balancer",
-    short: "API VIP / HAProxy",
-    category: "networking",
-    icon: Network,
-    accent: "info",
-    description: "Fronts the control plane endpoint for HA. Required for multi control-plane.",
-    fields: [
-      { key: "hostname", label: "Hostname", type: "text", default: "lb-01" },
-      { key: "vip", label: "Virtual IP", type: "text", default: "10.0.0.5" },
-      { key: "port", label: "Port", type: "number", default: 6443 },
-      {
-        key: "engine",
-        label: "Engine",
-        type: "select",
-        default: "haproxy",
-        options: ["haproxy", "nginx", "keepalived"],
-      },
-    ],
-  },
-  {
-    kind: "cni",
-    label: "CNI Plugin",
-    short: "pod networking",
-    category: "networking",
-    icon: Workflow,
-    accent: "primary",
-    description: "Container Network Interface providing pod-to-pod connectivity and policy.",
-    fields: [
-      {
-        key: "provider",
-        label: "Provider",
-        type: "select",
-        default: "calico",
-        options: ["calico", "cilium", "flannel", "weave"],
-      },
-      { key: "podCidr", label: "Pod CIDR", type: "text", default: "10.244.0.0/16" },
-      {
-        key: "encapsulation",
-        label: "Encapsulation",
-        type: "select",
-        default: "vxlan",
-        options: ["vxlan", "ipip", "none"],
-      },
-    ],
-  },
-  {
-    kind: "ingress",
-    label: "Ingress Controller",
-    short: "L7 routing",
-    category: "networking",
-    icon: Globe,
-    accent: "success",
-    description: "Routes external HTTP/S traffic to services inside the cluster.",
-    fields: [
-      {
-        key: "provider",
-        label: "Provider",
-        type: "select",
-        default: "ingress-nginx",
-        options: ["ingress-nginx", "traefik", "haproxy", "contour"],
-      },
-      { key: "replicas", label: "Replicas", type: "number", default: 2 },
-      {
-        key: "tls",
-        label: "TLS",
-        type: "select",
-        default: "cert-manager",
-        options: ["cert-manager", "manual", "none"],
-      },
-    ],
-  },
-  {
-    kind: "storage",
-    label: "Storage Class",
-    short: "persistent volumes",
-    category: "storage",
-    icon: HardDrive,
-    accent: "warning",
-    description: "Backing storage for persistent volume claims across the cluster.",
-    fields: [
-      {
-        key: "provisioner",
-        label: "Provisioner",
-        type: "select",
-        default: "longhorn",
-        options: ["longhorn", "rook-ceph", "local-path", "nfs"],
-      },
-      { key: "capacity", label: "Capacity (GB)", type: "number", default: 500 },
-      {
-        key: "reclaim",
-        label: "Reclaim Policy",
-        type: "select",
-        default: "Retain",
-        options: ["Retain", "Delete"],
-      },
-    ],
-  },
-  {
-    kind: "registry",
-    label: "Image Registry",
-    short: "OCI artifacts",
-    category: "platform",
-    icon: Container,
-    accent: "info",
-    description: "Private container registry mirrored for cluster image pulls.",
-    fields: [
-      { key: "host", label: "Registry Host", type: "text", default: "registry.local" },
-      { key: "port", label: "Port", type: "number", default: 5000 },
-      {
-        key: "backend",
-        label: "Backend",
-        type: "select",
-        default: "harbor",
-        options: ["harbor", "distribution", "zot"],
-      },
-    ],
-  },
-  {
-    kind: "dns",
-    label: "Cluster DNS",
-    short: "CoreDNS",
-    category: "platform",
-    icon: Radio,
-    accent: "primary",
-    description: "Service discovery for the cluster. CoreDNS ships with kubeadm by default.",
-    fields: [
-      { key: "domain", label: "Cluster Domain", type: "text", default: "cluster.local" },
-      { key: "replicas", label: "Replicas", type: "number", default: 2 },
-    ],
-  },
-  {
-    kind: "monitoring",
-    label: "Observability",
-    short: "Prometheus stack",
-    category: "platform",
-    icon: GaugeCircle,
-    accent: "success",
-    description: "Metrics, dashboards and alerting for the cluster control loop.",
-    fields: [
-      {
-        key: "stack",
-        label: "Stack",
-        type: "select",
-        default: "kube-prometheus",
-        options: ["kube-prometheus", "grafana-loki", "victoria-metrics"],
-      },
-      { key: "retention", label: "Retention (days)", type: "number", default: 15 },
-    ],
-  },
-]
-
-export const CATALOG_BY_KIND: Record<NodeKind, ComponentSpec> = COMPONENT_CATALOG.reduce(
-  (acc, spec) => {
-    acc[spec.kind] = spec
-    return acc
-  },
-  {} as Record<NodeKind, ComponentSpec>,
-)
+export function prepareCatalog(catalog: Catalog): { catalog: Catalog; components: ComponentSpec[]; byKind: CatalogByKind } {
+  if (!catalog || typeof catalog.revision !== "string" || !Array.isArray(catalog.components) ||
+      !Array.isArray(catalog.compatibility_rules)) throw new Error("The server catalog is invalid.")
+  const kinds = new Set<string>()
+  const specs = catalog.components.map((component) => {
+    const schema = component.settings_schema
+    if (!Object.hasOwn(PRESENTATION, component.kind) || kinds.has(component.kind) ||
+        !schema || schema.type !== "object" || !schema.properties || !Array.isArray(schema.required) ||
+        !Array.isArray(component.property_order) || !Array.isArray(component.versions) || !Array.isArray(component.requires)) {
+      throw new Error("The server catalog is invalid.")
+    }
+    kinds.add(component.kind)
+    const fields = component.property_order.map((key) => {
+      const field = schema.properties[key]
+      if (!field || (field.type !== "string" && field.type !== "integer") ||
+          typeof field.default !== (field.type === "integer" ? "number" : "string") ||
+          (field.enum !== undefined && (!Array.isArray(field.enum) || field.enum.some((item) => typeof item !== "string")))) {
+        throw new Error("The server catalog has an invalid settings schema.")
+      }
+      return { ...field, key, label: field.title, inputType: field.enum ? "select" as const : field.type === "integer" ? "number" as const : "text" as const }
+    })
+    if (new Set(component.property_order).size !== fields.length || fields.length !== Object.keys(schema.properties).length ||
+        schema.required.some((key) => !Object.hasOwn(schema.properties, key))) throw new Error("The server catalog has an invalid property order.")
+    return { ...component, ...PRESENTATION[component.kind], fields }
+  })
+  if (Object.keys(PRESENTATION).some((kind) => !kinds.has(kind))) throw new Error("The server catalog is missing a supported component.")
+  const byKind = Object.fromEntries(specs.map((spec) => [spec.kind, spec])) as CatalogByKind
+  for (const spec of specs) {
+    if (spec.requires.some((kind) => !byKind[kind]) ||
+        (spec.version_field && !spec.settings_schema.properties[spec.version_field]) ||
+        (spec.variant_field && !spec.settings_schema.properties[spec.variant_field])) throw new Error("The server catalog has invalid references.")
+  }
+  for (const rule of catalog.compatibility_rules) {
+    const spec = byKind[rule.component]
+    if (!spec?.settings_schema.properties[rule.field] || !spec.settings_schema.properties[rule.when_field] ||
+        !Array.isArray(rule.allowed_values) || rule.allowed_values.length === 0) throw new Error("The server catalog has an invalid compatibility rule.")
+  }
+  return { catalog, components: specs, byKind }
+}
 
 export const ACCENT_VAR: Record<ComponentSpec["accent"], string> = {
-  primary: "var(--primary)",
-  success: "var(--success)",
-  warning: "var(--warning)",
-  info: "var(--info)",
-  destructive: "var(--destructive)",
+  primary: "var(--primary)", success: "var(--success)", warning: "var(--warning)", info: "var(--info)", destructive: "var(--destructive)",
 }
-
-/** Tint a CSS color token (oklch / var) — hex alpha suffixes do not work with var()/oklch. */
 export function withAlpha(color: string, percent: number): string {
-  return `color-mix(in oklch, ${color} ${percent}%, transparent)`
+  return "color-mix(in oklch, " + color + " " + percent + "%, transparent)"
 }
-
 export const PLATFORM_ICONS = { Boxes, Shield }

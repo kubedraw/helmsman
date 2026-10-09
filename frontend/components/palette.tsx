@@ -1,7 +1,6 @@
 "use client"
 
 import {
-  COMPONENT_CATALOG,
   CATEGORY_LABELS,
   ACCENT_VAR,
   withAlpha,
@@ -13,7 +12,7 @@ import { Boxes } from "lucide-react"
 
 const CATEGORY_ORDER: NodeCategory[] = ["compute", "networking", "storage", "platform"]
 
-export function Palette({ onAdd, disabled = false }: { onAdd: (spec: ComponentSpec) => void; disabled?: boolean }) {
+export function Palette({ onAdd, disabled = false, components, revision }: { onAdd: (spec: ComponentSpec) => void; disabled?: boolean; components: ComponentSpec[]; revision: string }) {
   return (
     <aside className="flex h-full w-[264px] shrink-0 flex-col border-r border-border bg-sidebar">
       <div className="flex items-center gap-2.5 border-b border-border px-4 py-3.5">
@@ -22,7 +21,7 @@ export function Palette({ onAdd, disabled = false }: { onAdd: (spec: ComponentSp
         </div>
         <div>
           <p className="text-sm font-semibold leading-tight">Component Library</p>
-          <p className="text-xs text-muted-foreground">Drag or click to place</p>
+          <p className="text-xs text-muted-foreground">Catalog {revision}</p>
         </div>
       </div>
 
@@ -34,7 +33,7 @@ export function Palette({ onAdd, disabled = false }: { onAdd: (spec: ComponentSp
                 {CATEGORY_LABELS[cat]}
               </p>
               <div className="flex flex-col gap-1.5">
-                {COMPONENT_CATALOG.filter((s) => s.category === cat).map((spec) => {
+                {components.filter((s) => s.category === cat).map((spec) => {
                   const accent = ACCENT_VAR[spec.accent]
                   const Icon = spec.icon
                   return (

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.1.0
+  version: 1.2.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
     missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
@@ -284,7 +284,7 @@ paths:
   /api/v1/catalog:
     get:
       operationId: getCatalog
-      summary: Read supported component versions
+      summary: Read component settings schemas, versions and compatibility
       x-roles:
         - viewer
         - editor
@@ -800,10 +800,155 @@ components:
         - name
         - description
         - versions
+    SettingSchema:
+      type: object
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [string, integer]
+        title:
+          type: string
+          minLength: 1
+        default:
+          oneOf:
+            - type: string
+            - type: integer
+        enum:
+          type: array
+          items:
+            type: string
+          x-go-type-skip-optional-pointer: true
+        description:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        minimum:
+          type: number
+          format: double
+        maximum:
+          type: number
+          format: double
+        minLength:
+          type: integer
+          minimum: 0
+        maxLength:
+          type: integer
+          minimum: 1
+        format:
+          type: string
+          enum: [ipv4, cidr, hostname]
+          x-go-type-skip-optional-pointer: true
+      required: [type, title, default]
+    SettingsSchema:
+      type: object
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [object]
+        additionalProperties:
+          type: boolean
+          description: Unknown legacy configuration keys are preserved.
+        properties:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/SettingSchema"
+        required:
+          type: array
+          items:
+            type: string
+      required: [type, additionalProperties, properties, required]
+    ComponentVersion:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+          minLength: 1
+        variant:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        kubernetes_minors:
+          type: array
+          items:
+            type: string
+        source_url:
+          type: string
+          format: uri
+      required: [version, kubernetes_minors, source_url]
+    CatalogComponent:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/NodeType"
+        label:
+          type: string
+          minLength: 1
+        short:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum: [compute, networking, storage, platform]
+        settings_schema:
+          $ref: "#/components/schemas/SettingsSchema"
+        property_order:
+          type: array
+          items:
+            type: string
+        version_field:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        variant_field:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentVersion"
+        requires:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeType"
+      required: [kind, label, short, description, category, settings_schema, property_order, versions, requires]
+    CompatibilityRule:
+      type: object
+      additionalProperties: false
+      properties:
+        component:
+          $ref: "#/components/schemas/NodeType"
+        field:
+          type: string
+        when_field:
+          type: string
+        when_value:
+          type: string
+        allowed_values:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        message:
+          type: string
+      required: [component, field, when_field, when_value, allowed_values, message]
     Catalog:
       type: object
       additionalProperties: false
       properties:
+        revision:
+          type: string
+          minLength: 1
+        components:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CatalogComponent"
+        compatibility_rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompatibilityRule"
         kubernetes_versions:
           type: array
           items:
@@ -818,6 +963,9 @@ components:
           items:
             $ref: "#/components/schemas/HelmChart"
       required:
+        - revision
+        - components
+        - compatibility_rules
         - kubernetes_versions
         - cnis
         - helm_charts

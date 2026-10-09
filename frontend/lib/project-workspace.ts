@@ -1,4 +1,5 @@
 import type { Edge, Viewport } from "@xyflow/react"
+import type { CatalogByKind } from "./catalog"
 import type { FlowNode } from "./cluster"
 import type { components } from "./api.generated"
 import { createProject, updateProject, deleteProject, getProject, listProjects, type Project } from "./api.ts"
@@ -48,13 +49,15 @@ export class ProjectWorkspace {
   readonly canWrite: boolean
   private readonly selectionKey: string
   private readonly api: ProjectAPI
+  private readonly catalog: CatalogByKind
   private readonly storage?: SelectionStorage
 
   constructor(userId: string, role: components["schemas"]["Role"], initial: { nodes: FlowNode[]; edges: Edge[] },
-      dependencies: { api?: ProjectAPI; storage?: SelectionStorage } = {}) {
+      dependencies: { catalog: CatalogByKind; api?: ProjectAPI; storage?: SelectionStorage }) {
     this.canWrite = role === "editor" || role === "admin"
     this.selectionKey = "helmsman:active-project:" + userId
     this.api = dependencies.api ?? defaultAPI
+    this.catalog = dependencies.catalog
     this.storage = dependencies.storage ?? browserStorage()
     this.state = {
       ...initial, name: "Untitled project", description: "", project: null, projects: [],
@@ -91,7 +94,7 @@ export class ProjectWorkspace {
     } catch { /* A blocked localStorage must not prevent saving to the server. */ }
   }
   private activate(project: Project) {
-    const graph = restoreProjectGraph(project.topology)
+    const graph = restoreProjectGraph(project.topology, this.catalog)
     this.camera = graph.viewport
     this.select(project.id)
     this.patch({

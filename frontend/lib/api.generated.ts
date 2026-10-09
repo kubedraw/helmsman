@@ -165,7 +165,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read supported component versions */
+        /** Read component settings schemas, versions and compatibility */
         get: operations["getCatalog"];
         put?: never;
         post?: never;
@@ -352,7 +352,65 @@ export interface components {
             description: string;
             versions: string[];
         };
+        SettingSchema: {
+            /** @enum {string} */
+            type: "string" | "integer";
+            title: string;
+            default: string | number;
+            enum?: string[];
+            description?: string;
+            /** Format: double */
+            minimum?: number;
+            /** Format: double */
+            maximum?: number;
+            minLength?: number;
+            maxLength?: number;
+            /** @enum {string} */
+            format?: "ipv4" | "cidr" | "hostname";
+        };
+        SettingsSchema: {
+            /** @enum {string} */
+            type: "object";
+            /** @description Unknown legacy configuration keys are preserved. */
+            additionalProperties: boolean;
+            properties: {
+                [key: string]: components["schemas"]["SettingSchema"];
+            };
+            required: string[];
+        };
+        ComponentVersion: {
+            version: string;
+            variant?: string;
+            kubernetes_minors: string[];
+            /** Format: uri */
+            source_url: string;
+        };
+        CatalogComponent: {
+            kind: components["schemas"]["NodeType"];
+            label: string;
+            short: string;
+            description: string;
+            /** @enum {string} */
+            category: "compute" | "networking" | "storage" | "platform";
+            settings_schema: components["schemas"]["SettingsSchema"];
+            property_order: string[];
+            version_field?: string;
+            variant_field?: string;
+            versions: components["schemas"]["ComponentVersion"][];
+            requires: components["schemas"]["NodeType"][];
+        };
+        CompatibilityRule: {
+            component: components["schemas"]["NodeType"];
+            field: string;
+            when_field: string;
+            when_value: string;
+            allowed_values: string[];
+            message: string;
+        };
         Catalog: {
+            revision: string;
+            components: components["schemas"]["CatalogComponent"][];
+            compatibility_rules: components["schemas"]["CompatibilityRule"][];
             kubernetes_versions: components["schemas"]["KubernetesVersion"][];
             cnis: components["schemas"]["CNI"][];
             helm_charts: components["schemas"]["HelmChart"][];

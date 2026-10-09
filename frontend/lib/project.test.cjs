@@ -1,8 +1,14 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { COMPONENT_CATALOG } = require("./catalog.ts")
-const { serializeProjectGraph, restoreProjectGraph, projectFingerprint } = require("./project-graph.ts")
-const { ProjectWorkspace } = require("./project-workspace.ts")
+const { prepareCatalog } = require("./catalog.ts")
+const fixture = require("../../backend/shared/catalog/catalog.json")
+const { components: COMPONENT_CATALOG, byKind: catalog } = prepareCatalog(fixture)
+const { serializeProjectGraph, restoreProjectGraph: restoreGraph, projectFingerprint } = require("./project-graph.ts")
+const { ProjectWorkspace: Workspace } = require("./project-workspace.ts")
+const restoreProjectGraph = (topology) => restoreGraph(topology, catalog)
+class ProjectWorkspace extends Workspace {
+  constructor(user, role, graph, dependencies) { super(user, role, graph, { ...dependencies, catalog }) }
+}
 const { ApiError } = require("./http.ts")
 
 const user = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"

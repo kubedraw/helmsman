@@ -26,12 +26,14 @@ import { Palette } from "@/components/palette"
 import { Inspector } from "@/components/inspector"
 import { Topbar } from "@/components/topbar"
 import { ProjectBar } from "@/components/project-bar"
+import { CatalogProvider, useCatalog } from "@/components/catalog-provider"
+import { clusterVersions, reconcileConfig, validateCatalog } from "@/lib/catalog-settings"
 import { DialogBox } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { ProjectWorkspace } from "@/lib/project-workspace"
 import type { AuthUser } from "@/lib/auth"
 import { ApplyConsole, type LogLine } from "@/components/apply-console"
-import { CATALOG_BY_KIND, ACCENT_VAR, type ComponentSpec, type NodeKind } from "@/lib/catalog"
+import { ACCENT_VAR, type ComponentSpec, type NodeKind, type CatalogByKind } from "@/lib/catalog"
 import {
   validateTopology,
   generateCommands,
@@ -57,33 +59,38 @@ function buildNode(spec: ComponentSpec, position: { x: number; y: number }): Flo
   }
 }
 
-const initialNodes: FlowNode[] = [
-  buildNode(CATALOG_BY_KIND["load-balancer"], { x: 80, y: 220 }),
-  buildNode(CATALOG_BY_KIND["control-plane"], { x: 380, y: 120 }),
-  buildNode(CATALOG_BY_KIND["worker"], { x: 720, y: 40 }),
-  buildNode(CATALOG_BY_KIND["worker"], { x: 720, y: 220 }),
-  buildNode(CATALOG_BY_KIND["cni"], { x: 380, y: 340 }),
-]
-// give the two workers distinct hostnames
-initialNodes[2].data.config.hostname = "worker-01"
-initialNodes[3].data.config.hostname = "worker-02"
-initialNodes[3].data.config.ip = "10.0.0.21"
-
 const edgeStyle = (color: string) => ({
   style: { stroke: color },
   markerEnd: { type: MarkerType.ArrowClosed, color },
 })
 
-const initialEdges: Edge[] = [
-  { id: "e1", source: initialNodes[0].id, target: initialNodes[1].id, ...edgeStyle("var(--info)") },
-  { id: "e2", source: initialNodes[1].id, target: initialNodes[2].id, ...edgeStyle("var(--border)") },
-  { id: "e3", source: initialNodes[1].id, target: initialNodes[3].id, ...edgeStyle("var(--border)") },
-  { id: "e4", source: initialNodes[4].id, target: initialNodes[1].id, ...edgeStyle("var(--primary)") },
-]
+function initialGraph(byKind: CatalogByKind) {
+  const initialNodes: FlowNode[] = [
+    buildNode(byKind["load-balancer"], { x: 80, y: 220 }),
+    buildNode(byKind["control-plane"], { x: 380, y: 120 }),
+    buildNode(byKind["worker"], { x: 720, y: 40 }),
+    buildNode(byKind["worker"], { x: 720, y: 220 }),
+    buildNode(byKind["cni"], { x: 380, y: 340 }),
+  ]
+  // give the two workers distinct hostnames
+  initialNodes[2].data.config.hostname = "worker-01"
+  initialNodes[3].data.config.hostname = "worker-02"
+  initialNodes[3].data.config.ip = "10.0.0.21"
+
+  const initialEdges: Edge[] = [
+    { id: "e1", source: initialNodes[0].id, target: initialNodes[1].id, ...edgeStyle("var(--info)") },
+    { id: "e2", source: initialNodes[1].id, target: initialNodes[2].id, ...edgeStyle("var(--border)") },
+    { id: "e3", source: initialNodes[1].id, target: initialNodes[3].id, ...edgeStyle("var(--border)") },
+    { id: "e4", source: initialNodes[4].id, target: initialNodes[1].id, ...edgeStyle("var(--primary)") },
+  ]
+
+  return { nodes: initialNodes, edges: initialEdges }
+}
 
 function DesignerInner({ user }: { user: AuthUser }) {
   const { logout } = useAuth()
-  const [workspace] = useState(() => new ProjectWorkspace(user.id, user.role, { nodes: initialNodes, edges: initialEdges }))
+  const { catalog, byKind, components } = useCatalog()
+  const [workspace] = useState(() => new ProjectWorkspace(user.id, user.role, initialGraph(byKind), { catalog: byKind }))
   const projectState = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot, workspace.getSnapshot)
   const { nodes, edges } = projectState
   const { setNodes, setEdges } = workspace
@@ -129,7 +136,11 @@ function DesignerInner({ user }: { user: AuthUser }) {
   }, [canEdit, setEdges])
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId])
-  const issues = useMemo(() => validateTopology(nodes, edges), [nodes, edges])
+  const topology = useMemo(() => toBackendTopology(nodes, edges), [nodes, edges])
+  const catalogErrors = useMemo(() => validateCatalog(catalog, topology), [catalog, topology])
+  const clusters = useMemo(() => clusterVersions(catalog, topology), [catalog, topology])
+  const issues = useMemo(() => [...validateTopology(nodes, edges),
+    ...catalogErrors.map((error) => ({ level: "error" as const, message: error.field + ": " + error.message }))], [nodes, edges, catalogErrors])
   const steps = useMemo(() => generateCommands(nodes), [nodes])
   const yaml = useMemo(() => generateClusterYaml(nodes), [nodes])
 
@@ -137,10 +148,10 @@ function DesignerInner({ user }: { user: AuthUser }) {
     (conn: Connection) => {
       if (!canEdit) return
       const src = nodes.find((n) => n.id === conn.source)
-      const color = src ? ACCENT_VAR[CATALOG_BY_KIND[src.data.kind].accent] : "var(--primary)"
+      const color = src ? ACCENT_VAR[byKind[src.data.kind].accent] : "var(--primary)"
       setEdges((eds) => addEdge({ ...conn, ...edgeStyle(color) }, eds))
     },
-    [nodes, setEdges, canEdit],
+    [nodes, setEdges, canEdit, byKind],
   )
 
   const addSpec = useCallback(
@@ -161,21 +172,21 @@ function DesignerInner({ user }: { user: AuthUser }) {
     (event: React.DragEvent) => {
       event.preventDefault()
       const kind = event.dataTransfer.getData("application/k8s-kind") as NodeKind
-      if (!kind || !Object.hasOwn(CATALOG_BY_KIND, kind) || !rfRef.current) return
+      if (!kind || !Object.hasOwn(byKind, kind) || !rfRef.current) return
       const position = rfRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY })
-      addSpec(CATALOG_BY_KIND[kind], position)
+      addSpec(byKind[kind], position)
     },
-    [addSpec],
+    [addSpec, byKind],
   )
 
   const onConfigChange = useCallback(
     (nodeId: string, key: string, value: string | number) => {
       if (!canEdit) return
       setNodes((nds) =>
-        nds.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, config: { ...n.data.config, [key]: value } } } : n)),
+        nds.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, config: reconcileConfig(catalog, byKind[n.data.kind], n.data.config, key, value, clusters) } } : n)),
       )
     },
-    [setNodes, canEdit],
+    [setNodes, canEdit, catalog, byKind, clusters],
   )
 
   const onRename = useCallback(
@@ -302,19 +313,19 @@ function DesignerInner({ user }: { user: AuthUser }) {
   }, [setNodes, setEdges])
 
   const onLoadTemplate = useCallback(() => {
-    const lb = buildNode(CATALOG_BY_KIND["load-balancer"], { x: 60, y: 240 })
-    const cp1 = buildNode(CATALOG_BY_KIND["control-plane"], { x: 340, y: 80 })
-    const cp2 = buildNode(CATALOG_BY_KIND["control-plane"], { x: 340, y: 360 })
+    const lb = buildNode(byKind["load-balancer"], { x: 60, y: 240 })
+    const cp1 = buildNode(byKind["control-plane"], { x: 340, y: 80 })
+    const cp2 = buildNode(byKind["control-plane"], { x: 340, y: 360 })
     cp2.data.config.hostname = "cp-02"
     cp2.data.config.ip = "10.0.0.11"
-    const etcd = buildNode(CATALOG_BY_KIND["etcd"], { x: 340, y: 220 })
-    const cni = buildNode(CATALOG_BY_KIND["cni"], { x: 620, y: 360 })
-    const w1 = buildNode(CATALOG_BY_KIND["worker"], { x: 660, y: 40 })
-    const w2 = buildNode(CATALOG_BY_KIND["worker"], { x: 660, y: 180 })
+    const etcd = buildNode(byKind["etcd"], { x: 340, y: 220 })
+    const cni = buildNode(byKind["cni"], { x: 620, y: 360 })
+    const w1 = buildNode(byKind["worker"], { x: 660, y: 40 })
+    const w2 = buildNode(byKind["worker"], { x: 660, y: 180 })
     w2.data.config.hostname = "worker-02"
     w2.data.config.ip = "10.0.0.21"
-    const ing = buildNode(CATALOG_BY_KIND["ingress"], { x: 940, y: 60 })
-    const mon = buildNode(CATALOG_BY_KIND["monitoring"], { x: 940, y: 220 })
+    const ing = buildNode(byKind["ingress"], { x: 940, y: 60 })
+    const mon = buildNode(byKind["monitoring"], { x: 940, y: 220 })
 
     const tNodes = [lb, cp1, cp2, etcd, cni, w1, w2, ing, mon]
     const mk = (s: string, t: string, c: string) => ({ id: `${s}-${t}`, source: s, target: t, ...edgeStyle(c) })
@@ -332,7 +343,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
     setEdges(tEdges)
     setSelectedId(null)
     setTimeout(() => rfRef.current?.fitView({ padding: 0.2, duration: 600 }), 50)
-  }, [setNodes, setEdges])
+  }, [setNodes, setEdges, byKind])
 
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-background">
@@ -349,7 +360,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
       />
       <ProjectBar workspace={workspace} state={projectState} dirty={dirty} locked={running} />
       <div className="flex min-h-0 flex-1">
-        <Palette onAdd={(spec) => addSpec(spec)} disabled={!canEdit} />
+        <Palette components={components} revision={catalog.revision} onAdd={(spec) => addSpec(spec)} disabled={!canEdit} />
 
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative min-h-0 flex-1" ref={wrapperRef}>
@@ -389,7 +400,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
                 maskColor="oklch(0.14 0.012 255 / 0.7)"
                 nodeColor={(n) => {
                   const data = n.data as K8sNodeData
-                  return ACCENT_VAR[CATALOG_BY_KIND[data.kind].accent]
+                  return ACCENT_VAR[byKind[data.kind].accent]
                 }}
               />
             </ReactFlow>
@@ -405,7 +416,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
           />
         </div>
 
-        <Inspector node={selectedNode} onChange={onConfigChange} onRename={onRename} onDelete={onDelete} disabled={!canEdit} />
+        <Inspector errors={catalogErrors} nodeIndex={nodes.findIndex((node) => node.id === selectedId)} clusters={clusters} node={selectedNode} onChange={onConfigChange} onRename={onRename} onDelete={onDelete} disabled={!canEdit} />
       </div>
       <DialogBox open={pendingChange !== null} onOpenChange={(open) => { if (!open) setPendingChange(null) }}
         title="Discard unsaved changes?" description="Your changes have not been saved. Save the project first if you want to keep them.">
@@ -425,8 +436,10 @@ function DesignerInner({ user }: { user: AuthUser }) {
 
 export function Designer({ user }: { user: AuthUser }) {
   return (
-    <ReactFlowProvider>
-      <DesignerInner user={user} />
-    </ReactFlowProvider>
+    <CatalogProvider>
+      <ReactFlowProvider>
+        <DesignerInner user={user} />
+      </ReactFlowProvider>
+    </CatalogProvider>
   )
 }

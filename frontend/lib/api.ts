@@ -51,7 +51,7 @@ export function generateFromTopology(topology: BackendTopology, kubernetesVersio
   })
 }
 
-export function fetchCatalog() { return api<components["schemas"]["Catalog"]>("/api/v1/catalog") }
+export function fetchCatalog(options?: Pick<RequestInit, "signal">) { return api<components["schemas"]["Catalog"]>("/api/v1/catalog", options) }
 type ProjectOptions = Pick<RequestInit, "signal">
 export function listProjects(options?: ProjectOptions) { return api<Project[]>("/api/v1/projects", options) }
 export function getProject(id: string, options?: ProjectOptions) { return api<Project>("/api/v1/projects/{id}", { ...options, pathParams: { id } }) }

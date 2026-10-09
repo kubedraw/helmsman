@@ -1,5 +1,5 @@
 import { MarkerType, type Edge, type Viewport } from "@xyflow/react"
-import { CATALOG_BY_KIND, ACCENT_VAR } from "./catalog.ts"
+import { ACCENT_VAR, type CatalogByKind } from "./catalog.ts"
 import type { FlowNode } from "./cluster"
 import { toBackendTopology, type BackendTopology } from "./api.ts"
 
@@ -30,17 +30,17 @@ export function serializeProjectGraph(nodes: FlowNode[], edges: Edge[], viewport
   return topology
 }
 
-export function restoreProjectGraph(topology: BackendTopology | null | undefined): { nodes: FlowNode[]; edges: Edge[]; viewport?: Viewport } {
+export function restoreProjectGraph(topology: BackendTopology | null | undefined, byKind: CatalogByKind): { nodes: FlowNode[]; edges: Edge[]; viewport?: Viewport } {
   if (topology == null) return { nodes: [], edges: [] }
   if (!Array.isArray(topology.nodes) || !Array.isArray(topology.edges)) throw invalidGraph()
   const ids = new Set<string>()
   const nodes: FlowNode[] = topology.nodes.map((node, index) => {
     if (!node || typeof node.id !== "string" || !node.id || ids.has(node.id) ||
-        typeof node.name !== "string" || typeof node.type !== "string" || !Object.hasOwn(CATALOG_BY_KIND, node.type)) throw invalidGraph()
+        typeof node.name !== "string" || typeof node.type !== "string" || !Object.hasOwn(byKind, node.type)) throw invalidGraph()
     if (node.labels !== undefined && (node.labels === null || typeof node.labels !== "object" ||
         Array.isArray(node.labels) || Object.values(node.labels).some((value) => typeof value !== "string"))) throw invalidGraph()
     ids.add(node.id)
-    const spec = CATALOG_BY_KIND[node.type]
+    const spec = byKind[node.type]
     const properties = node.properties ?? {}
     if (typeof properties !== "object" || Array.isArray(properties) ||
         Object.values(properties).some((value) => typeof value !== "string")) throw invalidGraph()
@@ -52,7 +52,7 @@ export function restoreProjectGraph(topology: BackendTopology | null | undefined
       if (field.key === "hostname" && !Object.hasOwn(properties, "hostname")) config.hostname = node.name
       if (field.key === "ip" && !Object.hasOwn(properties, "ip") && node.ip) config.ip = node.ip
       if (field.key === "vip" && !Object.hasOwn(properties, "vip") && node.ip) config.vip = node.ip
-      if (field.type === "number" && Object.hasOwn(properties, field.key) &&
+      if (field.type === "integer" && Object.hasOwn(properties, field.key) &&
           properties[field.key].trim() !== "" && Number.isFinite(Number(properties[field.key]))) {
         config[field.key] = Number(properties[field.key])
       }
@@ -73,7 +73,7 @@ export function restoreProjectGraph(topology: BackendTopology | null | undefined
         (edge.target_handle !== undefined && typeof edge.target_handle !== "string")) throw invalidGraph()
     edgeIds.add(edge.id)
     const source = byId.get(edge.source)!
-    const color = ACCENT_VAR[CATALOG_BY_KIND[source.data.kind].accent]
+    const color = ACCENT_VAR[byKind[source.data.kind].accent]
     return {
       id: edge.id, source: edge.source, target: edge.target,
       sourceHandle: edge.source_handle ?? null, targetHandle: edge.target_handle ?? null,

@@ -12,7 +12,7 @@ func TestSpecificationAndSerializedDTOsAgree(t *testing.T) {
 	}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	id := "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
-	topology := Topology{Nodes: []Node{{ID: "cp", Type: ControlPlane, Name: "cp", Properties: map[string]string{"port": "6443"}}}, Edges: []Edge{}}
+	topology := Topology{Nodes: []Node{{ID: "cp", Type: NodeTypeControlPlane, Name: "cp", Properties: map[string]string{"port": "6443"}}}, Edges: []Edge{}}
 	for name, value := range map[string]interface{}{
 		"RegisterResponse":     RegisterResponse{ID: id, Email: "user@example.com", Role: Viewer},
 		"LoginResponse":        LoginResponse{Token: "signed-token"},
@@ -24,7 +24,7 @@ func TestSpecificationAndSerializedDTOsAgree(t *testing.T) {
 		"GenerateResponse":     GenerateResponse{},
 		"ApplyRequest":         ApplyRequest{Host: "host", User: "operator", Key: "private-key-placeholder", Command: "true"},
 		"ApplyResponse":        ApplyResponse{Status: Success},
-		"Catalog":              Catalog{KubernetesVersions: []KubernetesVersion{}, CNIs: []CNI{}, HelmCharts: []HelmChart{}},
+		"Catalog":              Catalog{Revision: "test", Components: []CatalogComponent{{Kind: NodeTypeWorker, Label: "Worker", Category: CatalogComponentCategoryCompute, PropertyOrder: []string{}, Versions: []ComponentVersion{}, Requires: []NodeType{}, SettingsSchema: SettingsSchema{Type: Object, Properties: map[string]SettingSchema{}, Required: []string{}}}}, CompatibilityRules: []CompatibilityRule{}, KubernetesVersions: []KubernetesVersion{}, CNIs: []CNI{}, HelmCharts: []HelmChart{}},
 		"Health":               Health{Status: Ok},
 	} {
 		t.Run(name, func(t *testing.T) {

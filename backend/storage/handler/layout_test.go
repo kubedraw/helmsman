@@ -11,7 +11,7 @@ import (
 func TestProjectEditorLayoutIsPersistedWithTheSharedDTO(t *testing.T) {
 	label := "Display name"
 	graph := api.Topology{
-		Nodes:    []api.Node{{ID: "worker", Type: api.Worker, Name: "worker-01", Label: &label, Position: &api.Point{X: -123.5, Y: 456.25}, Properties: map[string]string{"cpu": "4"}}},
+		Nodes:    []api.Node{{ID: "worker", Type: api.NodeTypeWorker, Name: "worker-01", Label: &label, Position: &api.Point{X: -123.5, Y: 456.25}, Properties: map[string]string{"cpu": "4"}}},
 		Edges:    []api.Edge{},
 		Viewport: &api.Viewport{X: 20, Y: -30, Zoom: 1.25},
 	}

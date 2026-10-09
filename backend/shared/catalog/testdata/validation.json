@@ -1,0 +1,351 @@
+[
+  {
+    "name": "defaults",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01"
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01"
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI"
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": []
+  },
+  {
+    "name": "valid numeric decimal and legacy key",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01"
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01",
+          "properties": {
+            "cpu": "4.0",
+            "custom": "keep"
+          }
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI"
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": []
+  },
+  {
+    "name": "invalid integer",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01"
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01",
+          "properties": {
+            "cpu": "4.5"
+          }
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI"
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[1].properties.cpu"
+    ]
+  },
+  {
+    "name": "invalid port",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01",
+          "properties": {
+            "svcCidr": "10.96.0.0/33"
+          }
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01"
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI"
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[0].properties.svcCidr"
+    ]
+  },
+  {
+    "name": "noncanonical CIDR prefix",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01",
+          "properties": {
+            "podCidr": "10.244.0.0/01"
+          }
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01"
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI"
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[0].properties.podCidr"
+    ]
+  },
+  {
+    "name": "invalid IPv4",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01"
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01",
+          "properties": {
+            "ip": "010.0.0.1"
+          }
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI"
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[1].properties.ip"
+    ]
+  },
+  {
+    "name": "explicit empty value",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01"
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01",
+          "properties": {
+            "cpu": ""
+          }
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI"
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[1].properties.cpu"
+    ]
+  },
+  {
+    "name": "compatible cilium",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01"
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01"
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI",
+          "properties": {
+            "provider": "cilium",
+            "version": "1.20.2"
+          }
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": []
+  },
+  {
+    "name": "incompatible Kubernetes minor",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01",
+          "properties": {
+            "k8sVersion": "1.37.1"
+          }
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01"
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI",
+          "properties": {
+            "provider": "cilium",
+            "version": "1.20.2"
+          }
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[2].properties.version"
+    ]
+  },
+  {
+    "name": "provider release mismatch",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01"
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01"
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI",
+          "properties": {
+            "provider": "cilium",
+            "version": "3.33.0"
+          }
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[2].properties.version"
+    ]
+  },
+  {
+    "name": "unsupported encapsulation",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01"
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01"
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI",
+          "properties": {
+            "provider": "cilium",
+            "version": "1.20.2",
+            "encapsulation": "ipip"
+          }
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[2].properties.encapsulation"
+    ]
+  },
+  {
+    "name": "old Kubernetes version",
+    "topology": {
+      "nodes": [
+        {
+          "id": "cp",
+          "type": "control-plane",
+          "name": "cp-01",
+          "properties": {
+            "k8sVersion": "1.31.0"
+          }
+        },
+        {
+          "id": "worker",
+          "type": "worker",
+          "name": "worker-01"
+        },
+        {
+          "id": "cni",
+          "type": "cni",
+          "name": "CNI"
+        }
+      ],
+      "edges": []
+    },
+    "expected_paths": [
+      "nodes[0].properties.k8sVersion",
+      "nodes[2].properties.version"
+    ]
+  }
+]

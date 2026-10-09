@@ -2,7 +2,8 @@
 
 import { memo } from "react"
 import { Handle, Position, type NodeProps } from "@xyflow/react"
-import { CATALOG_BY_KIND, ACCENT_VAR, withAlpha } from "@/lib/catalog"
+import { ACCENT_VAR, withAlpha } from "@/lib/catalog"
+import { useCatalog } from "@/components/catalog-provider"
 import type { K8sNodeData } from "@/lib/cluster"
 import { Loader2, CheckCircle2, AlertCircle, Clock } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -16,7 +17,8 @@ const STATUS_META = {
 } as const
 
 function K8sNodeInner({ data, selected }: NodeProps & { data: K8sNodeData }) {
-  const spec = CATALOG_BY_KIND[data.kind]
+  const { byKind } = useCatalog()
+  const spec = byKind[data.kind]
   const accent = ACCENT_VAR[spec.accent]
   const Icon = spec.icon
   const status = STATUS_META[data.status]
