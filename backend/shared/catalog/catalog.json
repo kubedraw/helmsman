@@ -1,5 +1,5 @@
 {
-  "revision": "2026-10-09.1",
+  "revision": "2026-10-09.2",
   "components": [
     {
       "kind": "control-plane",
@@ -65,6 +65,13 @@
             ],
             "minLength": 1,
             "maxLength": 255
+          },
+          "failureDomain": {
+            "type": "string",
+            "title": "Failure Domain",
+            "default": "",
+            "maxLength": 63,
+            "description": "Zone or independent failure domain; required for HA."
           }
         },
         "required": [
@@ -82,7 +89,8 @@
         "k8sVersion",
         "podCidr",
         "svcCidr",
-        "cri"
+        "cri",
+        "failureDomain"
       ],
       "versions": [
         {
@@ -162,6 +170,13 @@
             ],
             "minLength": 1,
             "maxLength": 255
+          },
+          "failureDomain": {
+            "type": "string",
+            "title": "Failure Domain",
+            "default": "",
+            "maxLength": 63,
+            "description": "Zone or independent failure domain; required for HA."
           }
         },
         "required": [
@@ -177,7 +192,8 @@
         "ip",
         "cpu",
         "memory",
-        "role"
+        "role",
+        "failureDomain"
       ],
       "versions": [],
       "requires": [
@@ -213,13 +229,14 @@
           "mode": {
             "type": "string",
             "title": "Topology",
-            "default": "stacked",
+            "default": "external",
             "enum": [
               "stacked",
               "external"
             ],
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Separate etcd nodes use external mode. Stacked etcd is embedded in control-plane nodes."
           },
           "dataDir": {
             "type": "string",
@@ -227,6 +244,13 @@
             "default": "/var/lib/etcd",
             "minLength": 1,
             "maxLength": 255
+          },
+          "failureDomain": {
+            "type": "string",
+            "title": "Failure Domain",
+            "default": "",
+            "maxLength": 63,
+            "description": "Zone or independent failure domain; required for HA."
           }
         },
         "required": [
@@ -240,7 +264,8 @@
         "hostname",
         "ip",
         "mode",
-        "dataDir"
+        "dataDir",
+        "failureDomain"
       ],
       "versions": [],
       "requires": [
@@ -291,6 +316,21 @@
             ],
             "minLength": 1,
             "maxLength": 255
+          },
+          "replicas": {
+            "type": "integer",
+            "title": "LB Replicas",
+            "default": 1,
+            "minimum": 1,
+            "maximum": 7,
+            "description": "Declared members of this logical API load-balancer group."
+          },
+          "failureDomains": {
+            "type": "string",
+            "title": "LB Failure Domains",
+            "default": "",
+            "maxLength": 255,
+            "description": "One domain per replica, separated by commas; HA needs at least two distinct domains."
           }
         },
         "required": [
@@ -304,7 +344,9 @@
         "hostname",
         "vip",
         "port",
-        "engine"
+        "engine",
+        "replicas",
+        "failureDomains"
       ],
       "versions": [],
       "requires": [
@@ -526,6 +568,13 @@
             "enum": [
               "1.13.0"
             ]
+          },
+          "replicas": {
+            "type": "integer",
+            "title": "Storage Replicas",
+            "default": 3,
+            "minimum": 1,
+            "maximum": 7
           }
         },
         "required": [
@@ -539,7 +588,8 @@
         "provisioner",
         "capacity",
         "reclaim",
-        "version"
+        "version",
+        "replicas"
       ],
       "versions": [
         {

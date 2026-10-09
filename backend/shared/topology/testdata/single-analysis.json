@@ -1,0 +1,92 @@
+{
+  "api_endpoint": "10.0.0.5:6443",
+  "bootstrap_node_id": "cp",
+  "dependencies": [
+    {
+      "depends_on": [],
+      "node_id": "lb"
+    },
+    {
+      "depends_on": [
+        "lb"
+      ],
+      "node_id": "cp"
+    },
+    {
+      "depends_on": [
+        "cp"
+      ],
+      "node_id": "cni"
+    },
+    {
+      "depends_on": [
+        "cni",
+        "cp"
+      ],
+      "node_id": "w1"
+    },
+    {
+      "depends_on": [
+        "cni",
+        "cp"
+      ],
+      "node_id": "w2"
+    }
+  ],
+  "errors": [],
+  "ha": {
+    "control_planes": 1,
+    "enabled": false,
+    "etcd_members": 1,
+    "failure_tolerance": 0,
+    "load_balancer_replicas": 1,
+    "mode": "stacked",
+    "quorum": 1,
+    "resilient": false
+  },
+  "node_order": [
+    "lb",
+    "cp",
+    "cni",
+    "w1",
+    "w2"
+  ],
+  "stages": [
+    {
+      "index": 0,
+      "node_ids": [
+        "lb"
+      ]
+    },
+    {
+      "index": 1,
+      "node_ids": [
+        "cp"
+      ]
+    },
+    {
+      "index": 2,
+      "node_ids": [
+        "cni"
+      ]
+    },
+    {
+      "index": 3,
+      "node_ids": [
+        "w1",
+        "w2"
+      ]
+    }
+  ],
+  "valid": true,
+  "warnings": [
+    {
+      "field": "nodes",
+      "message": "Single control plane: the API is a single point of failure."
+    },
+    {
+      "field": "nodes",
+      "message": "Single etcd member: no member failure can be tolerated."
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "nodes": [
+    {
+      "id": "lb",
+      "type": "load-balancer",
+      "name": "lb-01",
+      "ip": "10.0.0.5",
+      "properties": {
+        "hostname": "lb-01",
+        "vip": "10.0.0.5",
+        "port": "6443",
+        "engine": "haproxy",
+        "replicas": "1",
+        "failureDomains": ""
+      }
+    },
+    {
+      "id": "cp",
+      "type": "control-plane",
+      "name": "cp-01",
+      "ip": "10.0.0.10",
+      "properties": {
+        "hostname": "cp-01",
+        "ip": "10.0.0.10",
+        "k8sVersion": "1.36.5",
+        "podCidr": "10.244.0.0/16",
+        "svcCidr": "10.96.0.0/12",
+        "cri": "containerd",
+        "failureDomain": ""
+      }
+    },
+    {
+      "id": "w1",
+      "type": "worker",
+      "name": "worker-01",
+      "ip": "10.0.0.20",
+      "properties": {
+        "hostname": "worker-01",
+        "ip": "10.0.0.20",
+        "cpu": "4",
+        "memory": "16",
+        "role": "general",
+        "failureDomain": ""
+      }
+    },
+    {
+      "id": "w2",
+      "type": "worker",
+      "name": "worker-02",
+      "ip": "10.0.0.21",
+      "properties": {
+        "hostname": "worker-02",
+        "ip": "10.0.0.21",
+        "cpu": "4",
+        "memory": "16",
+        "role": "general",
+        "failureDomain": ""
+      }
+    },
+    {
+      "id": "cni",
+      "type": "cni",
+      "name": "CNI Plugin",
+      "ip": "",
+      "properties": {
+        "provider": "calico",
+        "podCidr": "10.244.0.0/16",
+        "encapsulation": "vxlan",
+        "version": "3.33.0"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "lb-cp",
+      "source": "lb",
+      "target": "cp"
+    },
+    {
+      "id": "cp-w1",
+      "source": "cp",
+      "target": "w1"
+    },
+    {
+      "id": "cp-w2",
+      "source": "cp",
+      "target": "w2"
+    },
+    {
+      "id": "cni-cp",
+      "source": "cni",
+      "target": "cp"
+    }
+  ]
+}

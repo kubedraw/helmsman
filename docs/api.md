@@ -16,7 +16,7 @@
 | PUT | /projects/{id} | editor/admin | 200, обновлённый собственный проект |
 | DELETE | /projects/{id} | editor/admin | 204, без тела |
 | POST | /validate | Любая роль | 200, valid и errors |
-| POST | /analyze | Любая роль | 501, функция пока не реализована |
+| POST | /analyze | Любая роль | valid/errors/warnings, HA, зависимости и стадии; при ошибках без плана |
 | POST | /generate | editor/admin | 200, kubeadm_config/provision_script/join_script |
 | POST | /apply | editor/admin | 200, status/stdout/stderr |
 | GET | /catalog | Любая роль | 200, revision/components/compatibility_rules и прежние списки версий |
@@ -40,7 +40,7 @@ Register требует минимум 10 Unicode-символов и макси
 
 GET /catalog содержит revision, components и compatibility_rules. Компонент задаёт kind, label/short/description/category, settings_schema, property_order, requires, версии и необязательные version_field/variant_field. SettingsSchema — описанное подмножество JSON Schema; существующие settings передаются строками в Node.properties. Прежние kubernetes_versions, cnis и helm_charts сохраняются.
 
-Схемы, версии и совместимость добавлены в OpenAPI 1.2.0. /validate дополняет проверку графа ограничениями каталога. /generate отклоняет несовместимые настройки с 400 validation_failed и details; явный kubernetes_version проверяется как эффективная версия всех control-plane. Отсутствующее известное поле использует default каталога, явная пустая строка проверяется как введённое значение.
+Схемы, версии и совместимость добавлены в OpenAPI 1.3.0. /validate дополняет проверку графа ограничениями каталога. /generate отклоняет несовместимые настройки с 400 validation_failed и details; явный kubernetes_version проверяется как эффективная версия всех control-plane. Отсутствующее известное поле использует default каталога, явная пустая строка проверяется как введённое значение.
 
 [Схемы, совместимость, Inspector и обновление каталога](catalog.md).
 
@@ -106,3 +106,9 @@ pnpm --dir frontend dev
 ~~~
 
 Перезапустите pnpm dev после изменения NEXT_PUBLIC_API_BASE или Next.js rewrites. Миграция API не требует удаления тома PostgreSQL.
+
+## Анализ и HA
+
+/analyze использует те же семантические правила, что /validate и /generate. AnalyzeResponse содержит errors/warnings, bootstrap_node_id, api_endpoint, ha, dependencies, node_order и stages. Ошибочный граф получает HTTP 200, valid:false и пустые dependencies/node_order/stages; /generate для него возвращает 400 validation_failed. Порядок детерминирован, CNI зависит от bootstrap API, а графовые связи не подменяют порядок установки. Подробнее — [topology.md](topology.md).
+
+Поддерживаются максимум 1000 узлов и 5000 связей. Явный kubernetes_version проверяется как эффективная версия всех control-plane; frontend передаёт его только при явном переопределении. Для external etcd YAML включает endpoints и пути клиентских сертификатов.

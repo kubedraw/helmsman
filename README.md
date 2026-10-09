@@ -52,7 +52,7 @@ WHERE email = 'developer@example.com';
 
 Все прикладные endpoint используют /api/v1; служебный /health остаётся без версии. Старые маршруты без /api/v1 возвращают 404. Общая [спецификация OpenAPI](backend/shared/api/openapi.yaml) опубликована gateway по GET /api/v1/openapi.yaml. Go DTO и TypeScript-типы генерируются из неё; frontend использует единый клиент запросов и ошибок.
 
-Ошибки имеют формат {"error":{"code":"...","message":"...","details":[]},"request_id":"UUID"}. details необязателен; request_id совпадает с X-Request-ID. Поля JSON используют snake_case, пустые списки — [], удаление проекта — HTTP 204. Анализ графа пока возвращает 501.
+Ошибки имеют формат {"error":{"code":"...","message":"...","details":[]},"request_id":"UUID"}. details необязателен; request_id совпадает с X-Request-ID. Поля JSON используют snake_case, пустые списки — [], удаление проекта — HTTP 204. Анализ графа возвращает ошибки, HA-отчёт и серверный порядок применения через /api/v1/analyze.
 
 [Маршруты, DTO, ошибки и обновление контракта](docs/api.md).
 
@@ -114,3 +114,7 @@ bash scripts/check-backend.sh vet
 Для Compose: docker compose -f deployments/docker-compose/docker-compose.yml config --quiet. DB_PASSWORD должен содержать минимум 16 байт. Только тесты сессии: pnpm --dir frontend test:auth.
 
 План дальнейшей разработки: [docs/development-plan.md](docs/development-plan.md).
+
+## Анализ топологии
+
+Допустимые связи, циклы, IP/CIDR, HA-кворум, домены отказа и зависимости проверяются общей серверной реализацией. Кнопка Analysis показывает стадии; Generate artifacts получает серверные YAML/scripts. HA Template создаёт три control-plane со stacked etcd и резервированную схему. Подробнее — [topology.md](docs/topology.md).

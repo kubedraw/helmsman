@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test"
+import { analysisResponse } from "./analysis-fixture.mjs"
 import { readFileSync } from "node:fs"
 
 const baseCatalog = JSON.parse(readFileSync(new URL("../../backend/shared/catalog/catalog.json", import.meta.url), "utf8"))
@@ -12,6 +13,7 @@ async function setup(page, catalog = structuredClone(baseCatalog), failFirst = f
   })
   let calls = 0
   await page.route("**/api/v1/**", async (route) => {
+    if (route.request().url().endsWith("/api/v1/analyze")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(analysisResponse(route.request().postDataJSON().topology)) })
     if (!route.request().url().endsWith("/api/v1/catalog")) throw new Error("Unexpected API request")
     calls++
     if (failFirst && calls === 1) return route.fulfill({
@@ -36,7 +38,7 @@ test("Inspector uses server labels, bounds, defaults and additional schema field
   await expect(page.getByLabel("Rack", { exact: true })).toHaveValue("zone-a")
   await page.getByLabel("CPU budget").fill("13")
   await expect(page.getByRole("complementary", { name: "Inspector" }).getByRole("alert")).toContainText("Maximum value is 12.")
-  await expect(page.getByRole("button", { name: "Apply Infrastructure" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Generate artifacts" })).toBeDisabled()
   expect(errors).toEqual([])
 })
 test("provider edits adjust related fields and incompatible choices are disabled", async ({ page }) => {

@@ -22,6 +22,7 @@ func TestSpecificationAndSerializedDTOsAgree(t *testing.T) {
 		"Topology":             topology,
 		"ValidateResponse":     ValidateResponse{Valid: true, Errors: []FieldError{}},
 		"GenerateResponse":     GenerateResponse{},
+		"AnalyzeResponse":      AnalyzeResponse{Errors: []FieldError{{Field: "nodes", Message: "empty graph"}}, Warnings: []FieldError{}, NodeOrder: []string{}, Stages: []AnalysisStage{}, Dependencies: []AnalysisDependency{}, Ha: HAReport{Mode: "stacked"}},
 		"ApplyRequest":         ApplyRequest{Host: "host", User: "operator", Key: "private-key-placeholder", Command: "true"},
 		"ApplyResponse":        ApplyResponse{Status: Success},
 		"Catalog":              Catalog{Revision: "test", Components: []CatalogComponent{{Kind: NodeTypeWorker, Label: "Worker", Category: CatalogComponentCategoryCompute, PropertyOrder: []string{}, Versions: []ComponentVersion{}, Requires: []NodeType{}, SettingsSchema: SettingsSchema{Type: Object, Properties: map[string]SettingSchema{}, Required: []string{}}}}, CompatibilityRules: []CompatibilityRule{}, KubernetesVersions: []KubernetesVersion{}, CNIs: []CNI{}, HelmCharts: []HelmChart{}},

@@ -8,6 +8,7 @@ import (
 
 	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/catalog"
+	analysis "github.com/kubedraw/helmsman/backend/shared/topology"
 	"github.com/kubedraw/helmsman/backend/topology/model"
 )
 
@@ -26,16 +27,25 @@ controlPlaneEndpoint: "{{.ControlPlaneEndpoint}}"
 networking:
   serviceSubnet: "{{.ServiceSubnet}}"
   podSubnet: "{{.PodSubnet}}"
-  dnsDomain: "cluster.local"
-`
+  dnsDomain: "{{.DNSDomain}}"
+{{if .ExternalEtcdEndpoints}}etcd:
+  external:
+    endpoints:
+{{range .ExternalEtcdEndpoints}}      - "{{.}}"
+{{end}}    caFile: "/etc/kubernetes/pki/etcd/ca.crt"
+    certFile: "/etc/kubernetes/pki/apiserver-etcd-client.crt"
+    keyFile: "/etc/kubernetes/pki/apiserver-etcd-client.key"
+{{end}}`
 
 type KubeadmConfig struct {
-	ControlPlaneIP       string
-	ControlPlaneEndpoint string
-	KubernetesVersion    string
-	PodSubnet            string
-	ServiceSubnet        string
-	CRI                  string
+	ControlPlaneIP        string
+	ControlPlaneEndpoint  string
+	KubernetesVersion     string
+	PodSubnet             string
+	ServiceSubnet         string
+	CRI                   string
+	DNSDomain             string
+	ExternalEtcdEndpoints []string
 }
 
 func GenerateKubeadmConfig(topology *model.Topology, version string) (string, error) {
@@ -62,15 +72,10 @@ func GenerateKubeadmConfig(topology *model.Topology, version string) (string, er
 		podSubnet = v
 	}
 
-	endpoint := fmt.Sprintf("%s:6443", cpIP)
+	endpoint := analysis.EndpointFor(*cp)
 	if lb := topology.FindFirst("load-balancer"); lb != nil {
-		vip := lb.IP
-		if vip == "" {
-			vip = lb.Prop("vip", "")
-		}
-		port := lb.Prop("port", "6443")
-		if vip != "" {
-			endpoint = fmt.Sprintf("%s:%s", vip, port)
+		if lbEndpoint := analysis.EndpointFor(*lb); lbEndpoint != "" {
+			endpoint = lbEndpoint
 		}
 	}
 
@@ -82,13 +87,30 @@ func GenerateKubeadmConfig(topology *model.Topology, version string) (string, er
 		k8sVersion = "v" + k8sVersion
 	}
 
+	dnsDomain := "cluster.local"
+	if dns := topology.FindFirst("dns"); dns != nil {
+		dnsDomain = dns.Prop("domain", dnsDomain)
+	}
+	etcdEndpoints := []string{}
+	for _, node := range topology.Nodes {
+		if node.Type == api.NodeTypeEtcd {
+			address := node.IP
+			if address == "" {
+				address = node.Prop("ip", "")
+			}
+			etcdEndpoints = append(etcdEndpoints, "https://"+address+":2379")
+		}
+	}
+
 	data := KubeadmConfig{
-		ControlPlaneIP:       cpIP,
-		ControlPlaneEndpoint: endpoint,
-		KubernetesVersion:    k8sVersion,
-		PodSubnet:            podSubnet,
-		ServiceSubnet:        svcSubnet,
-		CRI:                  cri,
+		ControlPlaneIP:        cpIP,
+		ControlPlaneEndpoint:  endpoint,
+		KubernetesVersion:     k8sVersion,
+		PodSubnet:             podSubnet,
+		ServiceSubnet:         svcSubnet,
+		CRI:                   cri,
+		DNSDomain:             dnsDomain,
+		ExternalEtcdEndpoints: etcdEndpoints,
 	}
 
 	tmpl, err := template.New("kubeadm").Parse(kubeadmTemplate)

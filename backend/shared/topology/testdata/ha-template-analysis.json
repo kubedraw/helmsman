@@ -1,0 +1,133 @@
+{
+  "api_endpoint": "10.0.0.5:6443",
+  "bootstrap_node_id": "n2",
+  "dependencies": [
+    {
+      "depends_on": [],
+      "node_id": "n1"
+    },
+    {
+      "depends_on": [
+        "n1"
+      ],
+      "node_id": "n2"
+    },
+    {
+      "depends_on": [
+        "n2"
+      ],
+      "node_id": "n8"
+    },
+    {
+      "depends_on": [
+        "n2",
+        "n1"
+      ],
+      "node_id": "n3"
+    },
+    {
+      "depends_on": [
+        "n2",
+        "n1"
+      ],
+      "node_id": "n4"
+    },
+    {
+      "depends_on": [
+        "n8",
+        "n2",
+        "n3",
+        "n4"
+      ],
+      "node_id": "n5"
+    },
+    {
+      "depends_on": [
+        "n8",
+        "n2",
+        "n3",
+        "n4"
+      ],
+      "node_id": "n6"
+    },
+    {
+      "depends_on": [
+        "n8",
+        "n2",
+        "n3",
+        "n4"
+      ],
+      "node_id": "n7"
+    },
+    {
+      "depends_on": [
+        "n8",
+        "n2",
+        "n5",
+        "n6",
+        "n7"
+      ],
+      "node_id": "n9"
+    }
+  ],
+  "errors": [],
+  "ha": {
+    "control_planes": 3,
+    "enabled": true,
+    "etcd_members": 3,
+    "failure_tolerance": 1,
+    "load_balancer_replicas": 2,
+    "mode": "stacked",
+    "quorum": 2,
+    "resilient": true
+  },
+  "node_order": [
+    "n1",
+    "n2",
+    "n8",
+    "n3",
+    "n4",
+    "n5",
+    "n6",
+    "n7",
+    "n9"
+  ],
+  "stages": [
+    {
+      "index": 0,
+      "node_ids": [
+        "n1"
+      ]
+    },
+    {
+      "index": 1,
+      "node_ids": [
+        "n2"
+      ]
+    },
+    {
+      "index": 2,
+      "node_ids": [
+        "n8",
+        "n3",
+        "n4"
+      ]
+    },
+    {
+      "index": 3,
+      "node_ids": [
+        "n5",
+        "n6",
+        "n7"
+      ]
+    },
+    {
+      "index": 4,
+      "node_ids": [
+        "n9"
+      ]
+    }
+  ],
+  "valid": true,
+  "warnings": []
+}

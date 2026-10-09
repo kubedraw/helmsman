@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -11,11 +12,21 @@ import (
 )
 
 func generateBody(properties map[string]string, override string, cni bool) []byte {
-	nodes := []api.Node{{ID: "cp", Type: api.NodeTypeControlPlane, Name: "cp-01", IP: "10.0.0.10", Properties: properties}}
-	if cni {
-		nodes = append(nodes, api.Node{ID: "cni", Type: api.NodeTypeCni, Name: "CNI", Properties: map[string]string{"provider": "cilium", "version": "1.20.2", "encapsulation": "vxlan"}})
+	fixture, err := os.ReadFile("../../shared/topology/testdata/single.json")
+	if err != nil {
+		panic(err)
 	}
-	body, _ := json.Marshal(api.GenerateRequest{Topology: api.Topology{Nodes: nodes, Edges: []api.Edge{}}, KubernetesVersion: override})
+	var graph api.Topology
+	if err := json.Unmarshal(fixture, &graph); err != nil {
+		panic(err)
+	}
+	graph.Nodes[1].Properties = properties
+	if cni {
+		graph.Nodes[4].Properties["provider"] = "cilium"
+		graph.Nodes[4].Properties["version"] = "1.20.2"
+		graph.Nodes[4].Properties["encapsulation"] = "vxlan"
+	}
+	body, _ := json.Marshal(api.GenerateRequest{Topology: graph, KubernetesVersion: override})
 	return body
 }
 func TestGenerationUsesCatalogVersionAndKubeadmV1Beta4(t *testing.T) {

@@ -45,7 +45,7 @@ test("auth and protected endpoints consistently use /api/v1 and shared DTOs", as
   assert.equal(calls[0].init.headers.get("Authorization"), null)
   assert.equal(calls[2].init.headers.get("Authorization"), "Bearer signed-token")
   assert.deepEqual(calls[2].body, { topology })
-  assert.deepEqual(calls[3].body, { topology, kubernetes_version: "v1.31.0" })
+  assert.deepEqual(calls[3].body, { topology })
   assert.deepEqual(calls[6].body, { description: "", topology: null })
   assert.equal(calls[8].init.method ?? "GET", "GET")
   assert.deepEqual(calls[9].body, { topology })
@@ -109,4 +109,17 @@ test("Next rewrite forwards the API version without stripping it", async () => {
   const { join } = require("node:path")
   const example = await readFile(join(__dirname, "../.env.example"), "utf8")
   assert.match(example, /^NEXT_PUBLIC_API_BASE=\/api\/v1\s*$/m)
+})
+
+test("generation overrides are explicit and analysis/generation support cancellation", async (t) => {
+  browser(t)
+  const calls = []
+  t.mock.method(global, "fetch", async (_url, init) => { calls.push(init); return Response.json({}) })
+  const graph = { nodes: [], edges: [] }
+  const controller = new AbortController()
+  await api.generateFromTopology(graph, "v1.35.9", { signal: controller.signal })
+  await api.analyzeTopology(graph, { signal: controller.signal })
+  assert.deepEqual(JSON.parse(calls[0].body), { topology: graph, kubernetes_version: "v1.35.9" })
+  assert.equal(calls[0].signal, controller.signal)
+  assert.equal(calls[1].signal, controller.signal)
 })

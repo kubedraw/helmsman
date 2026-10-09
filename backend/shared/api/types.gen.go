@@ -44,6 +44,12 @@ const (
 	ValidationFailed    ErrorCode = "validation_failed"
 )
 
+// Defines values for HAReportMode.
+const (
+	External HAReportMode = "external"
+	Stacked  HAReportMode = "stacked"
+)
+
 // Defines values for HealthStatus.
 const (
 	Ok HealthStatus = "ok"
@@ -93,6 +99,33 @@ type APIError struct {
 	Code    ErrorCode    `json:"code"`
 	Details []FieldError `json:"details,omitempty"`
 	Message string       `json:"message"`
+}
+
+// AnalysisDependency defines model for AnalysisDependency.
+type AnalysisDependency struct {
+	DependsOn []string `json:"depends_on"`
+	NodeID    string   `json:"node_id"`
+}
+
+// AnalysisStage defines model for AnalysisStage.
+type AnalysisStage struct {
+	Index   int      `json:"index"`
+	NodeIDs []string `json:"node_ids"`
+}
+
+// AnalyzeResponse defines model for AnalyzeResponse.
+type AnalyzeResponse struct {
+	ApiEndpoint     string               `json:"api_endpoint"`
+	BootstrapNodeID string               `json:"bootstrap_node_id"`
+	Dependencies    []AnalysisDependency `json:"dependencies"`
+	Errors          []FieldError         `json:"errors"`
+
+	// Ha Static checks of the declared core topology, not a live availability test.
+	Ha        HAReport        `json:"ha"`
+	NodeOrder []string        `json:"node_order"`
+	Stages    []AnalysisStage `json:"stages"`
+	Valid     bool            `json:"valid"`
+	Warnings  []FieldError    `json:"warnings"`
 }
 
 // ApplyRequest defines model for ApplyRequest.
@@ -211,6 +244,21 @@ type GenerateResponse struct {
 	KubeadmConfig   string `json:"kubeadm_config"`
 	ProvisionScript string `json:"provision_script"`
 }
+
+// HAReport Static checks of the declared core topology, not a live availability test.
+type HAReport struct {
+	ControlPlanes        int          `json:"control_planes"`
+	Enabled              bool         `json:"enabled"`
+	EtcdMembers          int          `json:"etcd_members"`
+	FailureTolerance     int          `json:"failure_tolerance"`
+	LoadBalancerReplicas int          `json:"load_balancer_replicas"`
+	Mode                 HAReportMode `json:"mode"`
+	Quorum               int          `json:"quorum"`
+	Resilient            bool         `json:"resilient"`
+}
+
+// HAReportMode defines model for HAReport.Mode.
+type HAReportMode string
 
 // Health defines model for Health.
 type Health struct {
