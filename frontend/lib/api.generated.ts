@@ -352,6 +352,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTeams"];
+        put?: never;
+        post: operations["createTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTeamMembers"];
+        put: operations["changeTeamMember"];
+        post?: never;
+        delete: operations["removeTeamMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -442,6 +474,9 @@ export interface components {
             token: string;
         };
         Project: {
+            /** Format: uuid */
+            team_id?: string;
+            access_role?: string;
             /** Format: int64 */
             revision?: number;
             /** Format: uuid */
@@ -458,12 +493,16 @@ export interface components {
             updated_at: string;
         };
         CreateProjectRequest: {
+            /** Format: uuid */
+            team_id?: string;
             name: string;
             description?: string;
             topology?: components["schemas"]["StoredTopology"];
         };
         /** @description Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph. */
         UpdateProjectRequest: {
+            /** Format: int64 */
+            expected_revision?: number;
             name?: string;
             description?: string;
             topology?: components["schemas"]["StoredTopology"];
@@ -660,6 +699,8 @@ export interface components {
         JobList: components["schemas"]["Job"][];
         Job: {
             /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
             id: string;
             /** Format: uuid */
             project_id: string;
@@ -731,6 +772,34 @@ export interface components {
             topology: components["schemas"]["StoredTopology"];
             /** Format: int64 */
             expected_revision?: number;
+        };
+        TeamList: components["schemas"]["Team"][];
+        Team: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            owner_id: string;
+            name: string;
+            role: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateTeamRequest: {
+            name: string;
+        };
+        ChangeMemberRequest: {
+            /** Format: email */
+            email: string;
+            role: string;
+        };
+        TeamMemberList: components["schemas"]["TeamMember"][];
+        TeamMember: {
+            /** Format: uuid */
+            user_id: string;
+            email: string;
+            role: string;
+            /** Format: date-time */
+            joined_at: string;
         };
     };
     responses: {
@@ -1417,6 +1486,125 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listTeams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeamRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listTeamMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMemberList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeMemberRequest"];
+            };
+        };
         responses: {
             /** @description Successful response */
             204: {

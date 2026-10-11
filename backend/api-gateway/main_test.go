@@ -28,8 +28,8 @@ func TestGatewayAccessMatrix(t *testing.T) {
 		method, path string
 		write        bool
 	}{
-		{"GET", "/api/v1/projects", false}, {"GET", "/api/v1/projects/" + id, false}, {"POST", "/api/v1/projects", true},
-		{"PUT", "/api/v1/projects/" + id, true}, {"DELETE", "/api/v1/projects/" + id, true},
+		{"GET", "/api/v1/projects", false}, {"GET", "/api/v1/projects/" + id, false}, {"POST", "/api/v1/projects", false},
+		{"PUT", "/api/v1/projects/" + id, false}, {"DELETE", "/api/v1/projects/" + id, false},
 		{"POST", "/api/v1/validate", false}, {"POST", "/api/v1/analyze", false}, {"POST", "/api/v1/generate", true},
 		{"POST", "/api/v1/apply", true}, {"GET", "/api/v1/catalog", false},
 	}

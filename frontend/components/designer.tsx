@@ -25,6 +25,7 @@ import { Palette } from "@/components/palette"
 import { Inspector } from "@/components/inspector"
 import { Topbar } from "@/components/topbar"
 import { RunHistory } from "@/components/run-history"
+import { TeamPanel } from "@/components/team-panel"
 import { ProjectBar } from "@/components/project-bar"
 import { CatalogProvider, useCatalog } from "@/components/catalog-provider"
 import { clusterVersions, reconcileConfig, validateCatalog } from "@/lib/catalog-settings"
@@ -278,6 +279,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
         onLoadTemplate={() => { if (workspace.isDirty()) setPendingChange("template"); else onLoadTemplate() }}
       />
       <ProjectBar workspace={workspace} state={projectState} dirty={dirty} locked={running} />
+      <TeamPanel workspace={workspace} state={projectState} locked={running || projectState.operation !== null} />
       <RunHistory workspace={workspace} locked={running || projectState.operation !== null} />
       <div className="flex min-h-0 flex-1">
         <Palette components={components} revision={catalog.revision} onAdd={(spec) => addSpec(spec)} disabled={!canEdit} />

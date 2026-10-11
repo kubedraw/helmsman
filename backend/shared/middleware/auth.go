@@ -59,3 +59,5 @@ func GetUserID(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(UserIDKey).(string)
 	return id, ok && id != ""
 }
+
+func GetRole(ctx context.Context) string { role, _ := ctx.Value(roleKey).(string); return role }

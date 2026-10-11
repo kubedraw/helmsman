@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/permissions"
 )
 
 type Result struct {
@@ -67,7 +68,7 @@ func (s *Store) Result(ctx context.Context, id, user string) (Result, error) {
 	}
 	var a, b []byte
 	var result Result
-	err := s.DB.QueryRowContext(ctx, "SELECT analysis,bundle FROM job_results WHERE job_id=$1", id).Scan(&a, &b)
+	err := s.DB.QueryRowContext(ctx, "SELECT r.analysis,r.bundle FROM job_results r JOIN jobs j ON j.id=r.job_id WHERE r.job_id=$1 AND "+permissions.Predicate("j", "$2", false), id, user).Scan(&a, &b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, ErrNotFound
 	}
@@ -84,7 +85,7 @@ func (s *Store) Artifacts(ctx context.Context, id, user string) ([]api.RunArtifa
 	if _, err := s.Get(ctx, id, user); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT id,job_id,path,kind,mode,node_id,sha256,octet_length(content) FROM job_artifacts WHERE job_id=$1 ORDER BY path", id)
+	rows, err := s.DB.QueryContext(ctx, "SELECT a.id,a.job_id,a.path,a.kind,a.mode,a.node_id,a.sha256,octet_length(a.content) FROM job_artifacts a JOIN jobs j ON j.id=a.job_id WHERE a.job_id=$1 AND "+permissions.Predicate("j", "$2", false)+" ORDER BY a.path", id, user)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +103,7 @@ func (s *Store) Artifacts(ctx context.Context, id, user string) ([]api.RunArtifa
 func (s *Store) Artifact(ctx context.Context, id, user string) (string, []byte, error) {
 	var path string
 	var data []byte
-	err := s.DB.QueryRowContext(ctx, "SELECT a.path,a.content FROM job_artifacts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1 AND j.user_id=$2", id, user).Scan(&path, &data)
+	err := s.DB.QueryRowContext(ctx, "SELECT a.path,a.content FROM job_artifacts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1 AND "+permissions.Predicate("j", "$2", false), id, user).Scan(&path, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

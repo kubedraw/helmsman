@@ -272,3 +272,29 @@ test("saved templates open as new drafts and never overwrite the active project"
   assert.throws(() => workspace.loadTemplate({ ...project(), topology: {} }))
   assert.equal(workspace.getSnapshot(), before)
 })
+
+test("team grants allow shared drafts without granting personal write access", async () => {
+  const teamId = "8b0abc58-1df2-4f5e-9f11-9a529ef2c023"
+  const payloads = []
+  const workspace = new ProjectWorkspace(user, "viewer", initial(), { storage: storage(), api: fakeAPI({
+    create: async (body) => { payloads.push(body); return { ...project(body.topology), team_id: body.team_id, access_role: "editor", revision: 1 } },
+  }) })
+  assert.equal(workspace.canWrite, false)
+  assert.equal(workspace.setTeam({ id: teamId, role: "editor" }), true)
+  assert.equal(workspace.canWrite, true)
+  assert.equal(workspace.canManagePersonalTemplates, false)
+  assert.equal(await workspace.save(), true)
+  assert.equal(payloads[0].team_id, teamId)
+  assert.equal(workspace.setTeam(null), false)
+  workspace.syncTeamRoles([{ id: teamId, role: "viewer" }])
+  assert.equal(workspace.canWrite, false)
+  assert.equal(await workspace.save(), false)
+})
+test("a global admin remains read-only in a team where their role is viewer", async () => {
+  const workspace = new ProjectWorkspace(user, "admin", initial(), { storage: storage(), api: fakeAPI({
+    get: async () => ({ ...project(), team_id: "team", access_role: "viewer" }),
+  }) })
+  await workspace.openProject(id)
+  assert.equal(workspace.canWrite, false)
+  assert.equal(await workspace.save(), false)
+})

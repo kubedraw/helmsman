@@ -37,10 +37,18 @@ func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, errors.NewBadRequest("name must contain 1 to 255 characters"))
 		return
 	}
-	project := &repository.Project{ID: uuid.New().String(), Name: req.Name, Description: req.Description, UserID: userID, Topology: req.Topology, Status: "draft"}
+	if req.TeamID == nil && middleware.GetRole(r.Context()) != "editor" && middleware.GetRole(r.Context()) != "admin" {
+		httpx.WriteError(w, 403, "insufficient project permissions")
+		return
+	}
+	project := &repository.Project{TeamID: req.TeamID, ID: uuid.New().String(), Name: req.Name, Description: req.Description, UserID: userID, Topology: req.Topology, Status: "draft"}
 	if err := h.repo.Create(project); err != nil {
 		slog.Error("Failed to create project", "error", err)
-		httpx.WriteAppError(w, errors.NewInternal(err))
+		if err == repository.ErrForbidden {
+			httpx.WriteError(w, 403, "insufficient project permissions")
+		} else {
+			httpx.WriteAppError(w, errors.NewInternal(err))
+		}
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, project)
@@ -79,7 +87,7 @@ func (h *ProjectHandler) ownedProject(w http.ResponseWriter, r *http.Request) (*
 		httpx.WriteAppError(w, errors.NewInternal(err))
 		return nil, false
 	}
-	if project == nil || project.UserID != userID {
+	if project == nil || (project.TeamID == nil && project.UserID != userID) || (project.TeamID != nil && project.AccessRole == "") {
 		httpx.WriteAppError(w, errors.NewNotFound("project", id))
 		return nil, false
 	}
@@ -91,14 +99,27 @@ func (h *ProjectHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, project)
 	}
 }
+func canWriteProject(r *http.Request, p *repository.Project) bool {
+	if p.TeamID != nil {
+		return p.AccessRole == "owner" || p.AccessRole == "admin" || p.AccessRole == "editor"
+	}
+	return middleware.GetRole(r.Context()) == "editor" || middleware.GetRole(r.Context()) == "admin"
+}
 func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 	project, ok := h.ownedProject(w, r)
 	if !ok {
 		return
 	}
+	if !canWriteProject(r, project) {
+		httpx.WriteError(w, 403, "insufficient project permissions")
+		return
+	}
 	var req api.UpdateProjectRequest
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
+	}
+	if req.ExpectedRevision != nil {
+		project.Revision = *req.ExpectedRevision
 	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
@@ -114,8 +135,19 @@ func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if req.Topology != nil {
 		project.Topology = req.Topology
 	}
-	if err := h.repo.Update(project); err != nil {
-		httpx.WriteAppError(w, errors.NewInternal(err))
+	user, _ := middleware.GetUserID(r.Context())
+	var updateErr error
+	if repo, ok := h.repo.(repository.AccessRepository); ok {
+		updateErr = repo.UpdateAs(project, user)
+	} else {
+		updateErr = h.repo.Update(project)
+	}
+	if err := updateErr; err != nil {
+		if err == repository.ErrConflict {
+			httpx.WriteError(w, 409, "project changed or permissions were revoked")
+		} else {
+			httpx.WriteAppError(w, errors.NewInternal(err))
+		}
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, project)
@@ -125,8 +157,23 @@ func (h *ProjectHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.repo.Delete(project.ID, project.UserID); err != nil {
-		httpx.WriteAppError(w, errors.NewInternal(err))
+	if !canWriteProject(r, project) {
+		httpx.WriteError(w, 403, "insufficient project permissions")
+		return
+	}
+	user, _ := middleware.GetUserID(r.Context())
+	var deleteErr error
+	if repo, ok := h.repo.(repository.AccessRepository); ok {
+		deleteErr = repo.DeleteAs(project.ID, user)
+	} else {
+		deleteErr = h.repo.Delete(project.ID, user)
+	}
+	if err := deleteErr; err != nil {
+		if err == repository.ErrConflict {
+			httpx.WriteError(w, 409, "project has an active job or permissions were revoked")
+		} else {
+			httpx.WriteAppError(w, errors.NewInternal(err))
+		}
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

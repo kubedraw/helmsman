@@ -88,8 +88,7 @@ func newRouter(cfg *config.Config, stores ...*jobs.Store) http.Handler {
 	if len(stores) > 0 {
 		h := &handler.JobHandler{Store: stores[0]}
 		protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
-		write := func(fn http.HandlerFunc) http.Handler { return protect(middleware.RequireRoles("editor", "admin")(fn)) }
-		mux.Handle("POST /api/v1/jobs", write(h.Create))
+		mux.Handle("POST /api/v1/jobs", protect(http.HandlerFunc(h.Create)))
 		mux.Handle("GET /api/v1/jobs", protect(http.HandlerFunc(h.List)))
 		mux.Handle("GET /api/v1/jobs/{id}", protect(http.HandlerFunc(h.Get)))
 		mux.Handle("GET /api/v1/jobs/{id}/events", protect(http.HandlerFunc(h.Events)))
@@ -97,7 +96,7 @@ func newRouter(cfg *config.Config, stores ...*jobs.Store) http.Handler {
 		mux.Handle("GET /api/v1/jobs/{id}/artifacts", protect(http.HandlerFunc(h.Artifacts)))
 		mux.Handle("GET /api/v1/jobs/{id}/logs", protect(http.HandlerFunc(h.Logs)))
 		mux.Handle("GET /api/v1/artifacts/{id}/download", protect(http.HandlerFunc(h.Download)))
-		mux.Handle("POST /api/v1/jobs/{id}/cancel", write(h.Cancel))
+		mux.Handle("POST /api/v1/jobs/{id}/cancel", protect(http.HandlerFunc(h.Cancel)))
 	}
 	return mux
 }

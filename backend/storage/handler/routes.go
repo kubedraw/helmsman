@@ -18,16 +18,16 @@ func (h *ProjectHandler) Routes(cfg *config.Config, stores ...*templates.Store) 
 	}
 	mux.Handle("GET /api/v1/projects", protect(http.HandlerFunc(h.List)))
 	mux.Handle("GET /api/v1/projects/{id}", protect(http.HandlerFunc(h.GetByID)))
-	mux.Handle("POST /api/v1/projects", write(h.Create))
-	mux.Handle("PUT /api/v1/projects/{id}", write(h.Update))
-	mux.Handle("DELETE /api/v1/projects/{id}", write(h.Delete))
+	mux.Handle("POST /api/v1/projects", protect(http.HandlerFunc(h.Create)))
+	mux.Handle("PUT /api/v1/projects/{id}", protect(http.HandlerFunc(h.Update)))
+	mux.Handle("DELETE /api/v1/projects/{id}", protect(http.HandlerFunc(h.Delete)))
 	if len(stores) > 0 {
 		h := &TemplateHandler{Store: stores[0]}
 		mux.Handle("GET /api/v1/templates", protect(http.HandlerFunc(h.List)))
 		mux.Handle("GET /api/v1/templates/{id}", protect(http.HandlerFunc(h.Get)))
 		mux.Handle("POST /api/v1/templates", write(h.Save))
 		mux.Handle("PUT /api/v1/templates/{id}", write(h.Save))
-		mux.Handle("DELETE /api/v1/templates/{id}", write(h.Delete))
+		mux.Handle("DELETE /api/v1/templates/{id}", protect(http.HandlerFunc(h.Delete)))
 	}
 	return mux
 }

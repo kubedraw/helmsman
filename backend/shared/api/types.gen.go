@@ -225,6 +225,12 @@ type CatalogComponent struct {
 // CatalogComponentCategory defines model for CatalogComponent.Category.
 type CatalogComponentCategory string
 
+// ChangeMemberRequest defines model for ChangeMemberRequest.
+type ChangeMemberRequest struct {
+	Email string `json:"email"`
+	Role  string `json:"role"`
+}
+
 // CompatibilityRule defines model for CompatibilityRule.
 type CompatibilityRule struct {
 	AllowedValues []string `json:"allowed_values"`
@@ -255,7 +261,13 @@ type CreateJobRequest struct {
 type CreateProjectRequest struct {
 	Description string         `json:"description,omitempty"`
 	Name        string         `json:"name"`
+	TeamID      *string        `json:"team_id,omitempty"`
 	Topology    StoredTopology `json:"topology"`
+}
+
+// CreateTeamRequest defines model for CreateTeamRequest.
+type CreateTeamRequest struct {
+	Name string `json:"name"`
 }
 
 // Edge defines model for Edge.
@@ -370,6 +382,7 @@ type Job struct {
 	ResultCode      string         `json:"result_code"`
 	StartedAt       *time.Time     `json:"started_at,omitempty"`
 	Status          string         `json:"status"`
+	TeamID          *string        `json:"team_id,omitempty"`
 	Topology        StoredTopology `json:"topology"`
 	TopologyHash    string         `json:"topology_hash"`
 	UserID          string         `json:"user_id"`
@@ -436,12 +449,14 @@ type Point struct {
 
 // Project defines model for Project.
 type Project struct {
+	AccessRole  string         `json:"access_role,omitempty"`
 	CreatedAt   time.Time      `json:"created_at"`
 	Description string         `json:"description"`
 	ID          string         `json:"id"`
 	Name        string         `json:"name"`
 	Revision    int64          `json:"revision,omitempty"`
 	Status      string         `json:"status"`
+	TeamID      *string        `json:"team_id,omitempty"`
 	Topology    StoredTopology `json:"topology"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 	UserID      string         `json:"user_id"`
@@ -550,6 +565,29 @@ type SettingsSchemaType string
 // StoredTopology defines model for StoredTopology.
 type StoredTopology = json.RawMessage
 
+// Team defines model for Team.
+type Team struct {
+	CreatedAt time.Time `json:"created_at"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	OwnerID   string    `json:"owner_id"`
+	Role      string    `json:"role"`
+}
+
+// TeamList defines model for TeamList.
+type TeamList = []Team
+
+// TeamMember defines model for TeamMember.
+type TeamMember struct {
+	Email    string    `json:"email"`
+	JoinedAt time.Time `json:"joined_at"`
+	Role     string    `json:"role"`
+	UserID   string    `json:"user_id"`
+}
+
+// TeamMemberList defines model for TeamMemberList.
+type TeamMemberList = []TeamMember
+
 // Topology defines model for Topology.
 type Topology struct {
 	Edges    []Edge    `json:"edges"`
@@ -559,9 +597,10 @@ type Topology struct {
 
 // UpdateProjectRequest Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph.
 type UpdateProjectRequest struct {
-	Description *string        `json:"description,omitempty"`
-	Name        *string        `json:"name,omitempty"`
-	Topology    StoredTopology `json:"topology"`
+	Description      *string        `json:"description,omitempty"`
+	ExpectedRevision *int64         `json:"expected_revision,omitempty"`
+	Name             *string        `json:"name,omitempty"`
+	Topology         StoredTopology `json:"topology"`
 }
 
 // ValidateRequest defines model for ValidateRequest.
@@ -608,6 +647,15 @@ type CreateProjectJSONRequestBody = CreateProjectRequest
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = UpdateProjectRequest
+
+// CreateTeamJSONRequestBody defines body for CreateTeam for application/json ContentType.
+type CreateTeamJSONRequestBody = CreateTeamRequest
+
+// RemoveTeamMemberJSONRequestBody defines body for RemoveTeamMember for application/json ContentType.
+type RemoveTeamMemberJSONRequestBody = ChangeMemberRequest
+
+// ChangeTeamMemberJSONRequestBody defines body for ChangeTeamMember for application/json ContentType.
+type ChangeTeamMemberJSONRequestBody = ChangeMemberRequest
 
 // CreateTemplateJSONRequestBody defines body for CreateTemplate for application/json ContentType.
 type CreateTemplateJSONRequestBody = SaveTemplateRequest

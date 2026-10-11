@@ -28,6 +28,8 @@ export interface WorkspaceSnapshot {
   baseline: string
   restoreViewport?: Viewport
   viewRevision: number
+  teamId: string | null
+  teamRole: string | null
 }
 
 const defaultAPI: ProjectAPI = { create: createProject, update: updateProject, delete: deleteProject, get: getProject, list: listProjects }
@@ -46,7 +48,12 @@ export class ProjectWorkspace {
   private generation = 0
   private controller?: AbortController
   private camera?: Viewport
-  readonly canWrite: boolean
+  private readonly globalCanWrite: boolean
+  get canWrite() {
+    if (this.state.project?.team_id || this.state.teamId) return ["owner","admin","editor"].includes(this.state.teamRole ?? this.state.project?.access_role ?? "")
+    return this.globalCanWrite
+  }
+  get canManagePersonalTemplates() { return this.globalCanWrite }
   private readonly selectionKey: string
   private readonly api: ProjectAPI
   private readonly catalog: CatalogByKind
@@ -54,14 +61,14 @@ export class ProjectWorkspace {
 
   constructor(userId: string, role: components["schemas"]["Role"], initial: { nodes: FlowNode[]; edges: Edge[] },
       dependencies: { catalog: CatalogByKind; api?: ProjectAPI; storage?: SelectionStorage }) {
-    this.canWrite = role === "editor" || role === "admin"
+    this.globalCanWrite = role === "editor" || role === "admin"
     this.selectionKey = "helmsman:active-project:" + userId
     this.api = dependencies.api ?? defaultAPI
     this.catalog = dependencies.catalog
     this.storage = dependencies.storage ?? browserStorage()
     this.state = {
       ...initial, name: "Untitled project", description: "", project: null, projects: [],
-      operation: null, error: null, notice: null, viewRevision: 0,
+      operation: null, error: null, notice: null, viewRevision: 0, teamId: null, teamRole: null,
       baseline: projectFingerprint("Untitled project", "", initial.nodes, initial.edges),
     }
   }
@@ -93,7 +100,7 @@ export class ProjectWorkspace {
     const graph = restoreProjectGraph(template.topology, this.catalog)
     this.camera = graph.viewport
     this.select(null)
-    this.patch({ project: null, name: template.name, description: template.description,
+    this.patch({ project: null, teamId: null, teamRole: null, name: template.name, description: template.description,
       nodes: graph.nodes, edges: graph.edges, restoreViewport: graph.viewport,
       viewRevision: this.state.viewRevision + 1, baseline: "", error: null, notice: "Template loaded as a new draft." })
   }
@@ -108,11 +115,20 @@ export class ProjectWorkspace {
     this.camera = graph.viewport
     this.select(project.id)
     this.patch({
+      teamId: project.team_id ?? null, teamRole: project.access_role ?? null,
       project, name: project.name, description: project.description,
       nodes: graph.nodes, edges: graph.edges, restoreViewport: graph.viewport,
       viewRevision: this.state.viewRevision + 1, error: null, notice: "Project opened.",
       baseline: projectFingerprint(project.name, project.description, graph.nodes, graph.edges),
     })
+  }
+  setTeam = (team: { id: string; role: string } | null) => {
+    if (this.state.operation || this.state.project) return false
+    this.patch({ teamId: team?.id ?? null, teamRole: team?.role ?? null, notice: null })
+    return true
+  }
+  syncTeamRoles = (teams: { id: string; role: string }[]) => {
+    if (this.state.teamId) this.patch({ teamRole: teams.find((team) => team.id === this.state.teamId)?.role ?? "viewer" })
   }
   newDraft = () => {
     if (this.state.operation) return false
@@ -183,8 +199,8 @@ export class ProjectWorkspace {
       const baseline = projectFingerprint(trimmedName, description, nodes, edges)
       const payload = { name: trimmedName, description, topology }
       const saved = project
-        ? await this.api.update(project.id, payload, { signal })
-        : await this.api.create(payload, { signal })
+        ? await this.api.update(project.id, { ...payload, ...(project.revision ? { expected_revision: project.revision } : {}) }, { signal })
+        : await this.api.create({ ...payload, ...(this.state.teamId ? { team_id: this.state.teamId } : {}) }, { signal })
       if (current()) {
         this.select(saved.id)
         // Never replace the live graph with an older response if it was edited in flight.

@@ -14,6 +14,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
+	"github.com/kubedraw/helmsman/backend/shared/teams"
 
 	_ "github.com/lib/pq"
 )
@@ -59,7 +60,7 @@ func main() {
 	userRepo := repository.NewUserRepository(db)
 	authHandler := handler.NewAuthHandler(userRepo, cfg)
 
-	mux := authHandler.Routes()
+	mux := authHandler.Routes(&teams.Store{DB: db})
 
 	httpHandler := middleware.Stack(cfg, log, mux)
 

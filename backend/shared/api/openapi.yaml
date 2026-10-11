@@ -99,9 +99,7 @@ paths:
     post:
       operationId: createProject
       summary: Create an owned project
-      x-roles:
-        - editor
-        - admin
+      x-roles: [viewer, editor, admin]
       requestBody:
         required: true
         content:
@@ -151,9 +149,7 @@ paths:
     put:
       operationId: updateProject
       summary: Update supplied fields of an owned project
-      x-roles:
-        - editor
-        - admin
+      x-roles: [viewer, editor, admin]
       requestBody:
         required: true
         content:
@@ -175,9 +171,7 @@ paths:
     delete:
       operationId: deleteProject
       summary: Delete an owned project
-      x-roles:
-        - editor
-        - admin
+      x-roles: [viewer, editor, admin]
       responses:
         "204":
           description: Deleted; empty response body
@@ -337,7 +331,7 @@ paths:
           $ref: "#/components/responses/Error"
     post:
       operationId: createJob
-      x-roles: [editor, admin]
+      x-roles: [viewer, editor, admin]
       requestBody:
         required: true
         content:
@@ -374,7 +368,7 @@ paths:
   /api/v1/jobs/{id}/cancel:
     post:
       operationId: cancelJob
-      x-roles: [editor, admin]
+      x-roles: [viewer, editor, admin]
       parameters:
         - name: id
           in: path
@@ -558,6 +552,93 @@ paths:
           in: path
           required: true
           schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "204":
+          description: Successful response
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/teams:
+    get:
+      operationId: listTeams
+      x-roles: [viewer, editor, admin]
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createTeam
+      x-roles: [editor, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeamRequest"
+      responses:
+        "201":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/teams/{id}/members:
+    get:
+      operationId: listTeamMembers
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMemberList"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: changeTeamMember
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeMemberRequest"
+      responses:
+        "204":
+          description: Successful response
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: removeTeamMember
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeMemberRequest"
       responses:
         "204":
           description: Successful response
@@ -853,6 +934,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        team_id: {type: string, format: uuid, x-go-type: string, x-go-name: TeamID}
+        access_role: {type: string, x-go-type-skip-optional-pointer: true}
         revision: {type: integer, format: int64, minimum: 1, x-go-type-skip-optional-pointer: true}
         id:
           type: string
@@ -890,6 +973,7 @@ components:
       type: object
       additionalProperties: false
       properties:
+        team_id: {type: string, format: uuid, x-go-type: string, x-go-name: TeamID}
         name:
           type: string
           minLength: 1
@@ -905,6 +989,7 @@ components:
       type: object
       additionalProperties: false
       properties:
+        expected_revision: {type: integer, format: int64, minimum: 1}
         name:
           type: string
           minLength: 1
@@ -1414,6 +1499,7 @@ components:
       additionalProperties: false
       required: [id, project_id, user_id, mode, status, graph_revision, topology, topology_hash, created_at, cancel_requested, error, result_code]
       properties:
+        team_id: {type: string, format: uuid, x-go-type: string, x-go-name: TeamID}
         id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
         project_id: {type: string, format: uuid, x-go-type: string, x-go-name: ProjectID}
         user_id: {type: string, format: uuid, x-go-type: string, x-go-name: UserID}
@@ -1489,3 +1575,42 @@ components:
         description: {type: string, x-go-type-skip-optional-pointer: true}
         topology: {$ref: "#/components/schemas/StoredTopology"}
         expected_revision: {type: integer, format: int64, minimum: 1}
+
+    TeamList:
+      type: array
+      items: {$ref: "#/components/schemas/Team"}
+    Team:
+      type: object
+      additionalProperties: false
+      required: [id, name, owner_id, role, created_at]
+      properties:
+        id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
+        owner_id: {type: string, format: uuid, x-go-type: string, x-go-name: OwnerID}
+        name: {type: string}
+        role: {type: string}
+        created_at: {type: string, format: date-time}
+    CreateTeamRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+    ChangeMemberRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: {type: string, format: email, maxLength: 254, x-go-type: string}
+        role: {type: string, pattern: '^(admin|editor|viewer)$'}
+    TeamMemberList:
+      type: array
+      items: {$ref: "#/components/schemas/TeamMember"}
+    TeamMember:
+      type: object
+      additionalProperties: false
+      required: [user_id, email, role, joined_at]
+      properties:
+        user_id: {type: string, format: uuid, x-go-type: string, x-go-name: UserID}
+        email: {type: string}
+        role: {type: string}
+        joined_at: {type: string, format: date-time}

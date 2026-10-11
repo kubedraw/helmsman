@@ -38,7 +38,7 @@ export function TemplateLibrary({ workspace, locked }: { workspace: ProjectWorks
     <DialogBox open={open} onOpenChange={setOpen} title="Saved templates" description="Reusable server snapshots of the graph and its settings.">
       <div className="flex flex-col gap-3">
         <Input aria-label="Template name" value={name} onChange={(event) => setName(event.target.value)} maxLength={255} />
-        <Button disabled={busy || !name.trim() || !workspace.canWrite} onClick={() => void save()}>Save current graph as template</Button>
+        <Button disabled={busy || !name.trim() || !workspace.canManagePersonalTemplates} onClick={() => void save()}>Save current graph as template</Button>
         <div className="max-h-80 space-y-2 overflow-auto">{items.map((template) => <div key={template.id} className="rounded border border-border p-2 text-sm">
           <p>{template.name} · revision {template.revision}</p>
           <div className="mt-2 flex gap-1">
@@ -46,8 +46,8 @@ export function TemplateLibrary({ workspace, locked }: { workspace: ProjectWorks
               const current = await getTemplate(template.id)
               if (workspace.isDirty()) setPending(current); else apply(current)
             })}>Load template</Button>
-            <Button size="sm" variant="outline" disabled={busy || !workspace.canWrite} onClick={() => void save(template)}>Update from current graph</Button>
-            <Button size="sm" variant="destructive" disabled={busy || !workspace.canWrite} onClick={() => void run(async () => { await deleteTemplate(template.id); await refresh() })}>Delete template</Button>
+            <Button size="sm" variant="outline" disabled={busy || !workspace.canManagePersonalTemplates} onClick={() => void save(template)}>Update from current graph</Button>
+            <Button size="sm" variant="destructive" disabled={busy || !workspace.canManagePersonalTemplates} onClick={() => void run(async () => { await deleteTemplate(template.id); await refresh() })}>Delete template</Button>
           </div>
         </div>)}</div>
         {pending && <div role="alert" className="rounded border border-border p-2">
