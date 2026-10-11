@@ -12,6 +12,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
+	"github.com/kubedraw/helmsman/backend/shared/templates"
 	"github.com/kubedraw/helmsman/backend/storage/handler"
 	"github.com/kubedraw/helmsman/backend/storage/repository"
 
@@ -58,7 +59,7 @@ func main() {
 	projectRepo := repository.NewProjectRepository(db)
 	projectHandler := handler.NewProjectHandler(projectRepo)
 
-	mux := projectHandler.Routes(cfg)
+	mux := projectHandler.Routes(cfg, &templates.Store{DB: db})
 
 	httpHandler := middleware.Stack(cfg, log, mux)
 

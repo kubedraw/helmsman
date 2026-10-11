@@ -250,3 +250,25 @@ test("unavailable browser storage does not prevent server-side project persisten
   assert.equal(await workspace.save(), true)
   assert.equal(workspace.getSnapshot().project.id, id)
 })
+
+test("saved templates open as new drafts and never overwrite the active project", async () => {
+  const store = storage()
+  let creates = 0, updates = 0
+  const workspace = new ProjectWorkspace(user, "editor", initial(), { storage: store, api: fakeAPI({
+    create: async (body) => { creates++; return { ...project(body.topology), name: body.name, description: body.description } },
+    update: async () => { updates++; throw new Error("must create a new project") },
+  }) })
+  await workspace.openProject(id)
+  workspace.loadTemplate({ ...project(), id: "template-id", revision: 2, name: "Reusable",
+    topology: serializeProjectGraph(initial().nodes, initial().edges, { x: 10, y: 20, zoom: 2 }) })
+  assert.equal(workspace.getSnapshot().project, null)
+  assert.equal(workspace.getSnapshot().name, "Reusable")
+  assert.equal(workspace.isDirty(), true)
+  assert.equal(store.getItem(key), null)
+  assert.deepEqual(workspace.getViewport(), { x: 10, y: 20, zoom: 2 })
+  assert.equal(await workspace.save(), true)
+  assert.equal(creates, 1); assert.equal(updates, 0)
+  const before = workspace.getSnapshot()
+  assert.throws(() => workspace.loadTemplate({ ...project(), topology: {} }))
+  assert.equal(workspace.getSnapshot(), before)
+})

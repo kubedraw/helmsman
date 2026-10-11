@@ -87,6 +87,16 @@ export class ProjectWorkspace {
   setName = (name: string) => this.patch({ name, notice: null })
   setDescription = (description: string) => this.patch({ description, notice: null })
   setViewport = (viewport: Viewport) => { this.camera = { ...viewport } }
+  getViewport = () => this.camera ? { ...this.camera } : undefined
+  loadTemplate = (template: components["schemas"]["SavedTemplate"]) => {
+    if (this.state.operation) throw new Error("Wait for the current project operation")
+    const graph = restoreProjectGraph(template.topology, this.catalog)
+    this.camera = graph.viewport
+    this.select(null)
+    this.patch({ project: null, name: template.name, description: template.description,
+      nodes: graph.nodes, edges: graph.edges, restoreViewport: graph.viewport,
+      viewRevision: this.state.viewRevision + 1, baseline: "", error: null, notice: "Template loaded as a new draft." })
+  }
   private select(id: string | null) {
     try {
       if (id) this.storage?.setItem(this.selectionKey, id)

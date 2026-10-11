@@ -478,6 +478,91 @@ paths:
                 type: string
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/templates:
+    get:
+      operationId: listTemplates
+      x-roles: [viewer, editor, admin]
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedTemplateList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createTemplate
+      x-roles: [editor, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveTemplateRequest"
+      responses:
+        "201":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedTemplate"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/templates/{id}:
+    get:
+      operationId: getTemplate
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedTemplate"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: updateTemplate
+      x-roles: [editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveTemplateRequest"
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedTemplate"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteTemplate
+      x-roles: [editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "204":
+          description: Successful response
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     bearerAuth:
@@ -1378,3 +1463,29 @@ components:
         node_id: {type: string, x-go-name: NodeID}
         sha256: {type: string}
         size: {type: integer, format: int64}
+
+    SavedTemplateList:
+      type: array
+      items: {$ref: "#/components/schemas/SavedTemplate"}
+    SavedTemplate:
+      type: object
+      additionalProperties: false
+      required: [id, user_id, name, description, revision, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
+        user_id: {type: string, format: uuid, x-go-type: string, x-go-name: UserID}
+        name: {type: string}
+        description: {type: string}
+        revision: {type: integer, format: int64}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        topology: {$ref: "#/components/schemas/StoredTopology"}
+    SaveTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, topology]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        description: {type: string, x-go-type-skip-optional-pointer: true}
+        topology: {$ref: "#/components/schemas/StoredTopology"}
+        expected_revision: {type: integer, format: int64, minimum: 1}

@@ -481,6 +481,29 @@ type RunArtifact struct {
 // RunArtifactList defines model for RunArtifactList.
 type RunArtifactList = []RunArtifact
 
+// SaveTemplateRequest defines model for SaveTemplateRequest.
+type SaveTemplateRequest struct {
+	Description      string         `json:"description,omitempty"`
+	ExpectedRevision *int64         `json:"expected_revision,omitempty"`
+	Name             string         `json:"name"`
+	Topology         StoredTopology `json:"topology"`
+}
+
+// SavedTemplate defines model for SavedTemplate.
+type SavedTemplate struct {
+	CreatedAt   time.Time      `json:"created_at"`
+	Description string         `json:"description"`
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Revision    int64          `json:"revision"`
+	Topology    StoredTopology `json:"topology"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	UserID      string         `json:"user_id"`
+}
+
+// SavedTemplateList defines model for SavedTemplateList.
+type SavedTemplateList = []SavedTemplate
+
 // SettingSchema defines model for SettingSchema.
 type SettingSchema struct {
 	Default     SettingSchema_Default `json:"default"`
@@ -585,6 +608,12 @@ type CreateProjectJSONRequestBody = CreateProjectRequest
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = UpdateProjectRequest
+
+// CreateTemplateJSONRequestBody defines body for CreateTemplate for application/json ContentType.
+type CreateTemplateJSONRequestBody = SaveTemplateRequest
+
+// UpdateTemplateJSONRequestBody defines body for UpdateTemplate for application/json ContentType.
+type UpdateTemplateJSONRequestBody = SaveTemplateRequest
 
 // ValidateTopologyJSONRequestBody defines body for ValidateTopology for application/json ContentType.
 type ValidateTopologyJSONRequestBody = ValidateRequest
