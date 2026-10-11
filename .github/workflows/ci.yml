@@ -45,6 +45,12 @@ jobs:
         run: bash scripts/check-backend.sh build
       - name: Run tests
         run: bash scripts/check-backend.sh test
+      - name: Build and test CLI
+        run: |
+          cd cli
+          go build ./...
+          go test ./...
+          go vet ./...
       - name: Vet all services
         run: bash scripts/check-backend.sh vet
 

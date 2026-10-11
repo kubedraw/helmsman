@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -15,6 +16,8 @@ type contextKey string
 const UserIDKey contextKey = "user_id"
 const roleKey contextKey = "role"
 const expiryKey contextKey = "expiry"
+const apiIDKey contextKey = "api_token_id"
+const scopesKey contextKey = "scopes"
 
 func AuthMiddleware(secret, issuer, audience string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -25,17 +28,39 @@ func AuthMiddleware(secret, issuer, audience string) func(http.Handler) http.Han
 				httpx.WriteError(w, http.StatusUnauthorized, "invalid authorization header")
 				return
 			}
-			claims, err := auth.ParseToken(parts[1], secret, issuer, audience)
+			var claims *auth.Claims
+			var err error
+			if strings.HasPrefix(parts[1], "hm_") {
+				claims, err = auth.ResolveAPI(r.Context(), parts[1], secret, issuer, audience)
+			} else {
+				claims, err = auth.ParseToken(parts[1], secret, issuer, audience)
+				if err == nil && claims.APITokenID != "" {
+					err = errors.New("internal proof cannot be used as a session")
+				}
+			}
 			if err != nil {
+				if errors.Is(err, auth.ErrResolverUnavailable) {
+					httpx.WriteError(w, 503, "credential verification unavailable")
+					return
+				}
 				w.Header().Set("WWW-Authenticate", "Bearer")
 				httpx.WriteError(w, http.StatusUnauthorized, "invalid or expired token")
 				return
+			}
+			if claims.APITokenID != "" {
+				scope := auth.RequiredScope(r.Method, r.URL.Path)
+				if scope == "" || !auth.HasScope(claims.Scopes, scope) {
+					httpx.WriteError(w, 403, "API token scope does not permit this operation")
+					return
+				}
 			}
 			deadlineCtx, cancel := context.WithDeadline(r.Context(), claims.ExpiresAt.Time)
 			defer cancel()
 			ctx := context.WithValue(deadlineCtx, UserIDKey, claims.UserID)
 			ctx = context.WithValue(ctx, roleKey, claims.Role)
 			ctx = context.WithValue(ctx, expiryKey, claims.ExpiresAt.Time)
+			ctx = context.WithValue(ctx, apiIDKey, claims.APITokenID)
+			ctx = context.WithValue(ctx, scopesKey, claims.Scopes)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -68,3 +93,12 @@ func GetUserID(ctx context.Context) (string, bool) {
 func GetRole(ctx context.Context) string { role, _ := ctx.Value(roleKey).(string); return role }
 
 func TokenExpiry(ctx context.Context) time.Time { v, _ := ctx.Value(expiryKey).(time.Time); return v }
+
+func APITokenID(ctx context.Context) string { id, _ := ctx.Value(apiIDKey).(string); return id }
+func HasScope(ctx context.Context, scope string) bool {
+	if APITokenID(ctx) == "" {
+		return true
+	}
+	s, _ := ctx.Value(scopesKey).([]string)
+	return auth.HasScope(s, scope)
+}

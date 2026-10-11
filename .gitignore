@@ -43,3 +43,9 @@ temp/
 
 # Local credentials and trusted SSH hosts
 /deployments/docker-compose/secrets/
+
+# Local CLI binaries
+/cli/cli
+/cli/cli.exe
+/cli/helmsman
+/cli/helmsman.exe

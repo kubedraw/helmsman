@@ -1,5 +1,6 @@
 "use client"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { APITokens } from "@/components/api-tokens"
 import { TemplateLibrary } from "@/components/template-library"
 import { Button } from "@/components/ui/button"
 import { DialogBox } from "@/components/ui/dialog"
@@ -61,6 +62,7 @@ export function RunHistory({ workspace, locked }: { workspace: ProjectWorkspace;
     <Button size="sm" variant="outline" disabled={locked || busy || !workspace.canWrite} onClick={start}>Simulate saved graph</Button>
     <Button size="sm" variant="ghost" onClick={() => { setOpen(true); void refresh() }}>Run history</Button>
     <TemplateLibrary workspace={workspace} locked={locked} />
+<APITokens />
     <DialogBox open={open} onOpenChange={setOpen} title="Run history" description="Simulation verifies the installation plan. It does not install or test hosts.">
       <div className="flex max-h-[70vh] flex-col gap-3 overflow-auto">
         <Button variant="outline" size="sm" onClick={refresh}>Refresh history</Button>

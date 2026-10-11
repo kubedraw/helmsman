@@ -101,6 +101,9 @@ func (s *Store) Artifacts(ctx context.Context, id, user string) ([]api.RunArtifa
 	return items, rows.Err()
 }
 func (s *Store) Artifact(ctx context.Context, id, user string) (string, []byte, error) {
+	if err := s.CheckCredential(ctx); err != nil {
+		return "", nil, err
+	}
 	var path string
 	var data []byte
 	err := s.DB.QueryRowContext(ctx, "SELECT a.path,a.content FROM job_artifacts a JOIN jobs j ON j.id=a.job_id WHERE a.id=$1 AND "+permissions.Predicate("j", "$2", false), id, user).Scan(&path, &data)

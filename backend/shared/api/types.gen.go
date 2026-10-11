@@ -128,6 +128,22 @@ type APIError struct {
 	Message string       `json:"message"`
 }
 
+// APITokenList defines model for APITokenList.
+type APITokenList struct {
+	Items []APITokenMetadata `json:"items"`
+}
+
+// APITokenMetadata defines model for APITokenMetadata.
+type APITokenMetadata struct {
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	ID         string     `json:"id"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	Scopes     []string   `json:"scopes"`
+}
+
 // AnalysisDependency defines model for AnalysisDependency.
 type AnalysisDependency struct {
 	DependsOn []string `json:"depends_on"`
@@ -254,6 +270,13 @@ type ComponentVersion struct {
 	Version          string   `json:"version"`
 }
 
+// CreateAPITokenRequest defines model for CreateAPITokenRequest.
+type CreateAPITokenRequest struct {
+	ExpiresAt time.Time `json:"expires_at"`
+	Name      string    `json:"name"`
+	Scopes    []string  `json:"scopes"`
+}
+
 // CreateJobRequest defines model for CreateJobRequest.
 type CreateJobRequest struct {
 	GraphRevision  int64  `json:"graph_revision"`
@@ -273,6 +296,12 @@ type CreateProjectRequest struct {
 // CreateTeamRequest defines model for CreateTeamRequest.
 type CreateTeamRequest struct {
 	Name string `json:"name"`
+}
+
+// CreatedAPIToken defines model for CreatedAPIToken.
+type CreatedAPIToken struct {
+	Metadata APITokenMetadata `json:"metadata"`
+	Token    string           `json:"token"`
 }
 
 // Edge defines model for Edge.
@@ -640,6 +669,9 @@ type LoginJSONRequestBody = LoginRequest
 
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = RegisterRequest
+
+// CreateAPITokenJSONRequestBody defines body for CreateAPIToken for application/json ContentType.
+type CreateAPITokenJSONRequestBody = CreateAPITokenRequest
 
 // GenerateArtifactsJSONRequestBody defines body for GenerateArtifacts for application/json ContentType.
 type GenerateArtifactsJSONRequestBody = GenerateRequest
