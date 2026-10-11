@@ -1,5 +1,5 @@
 {
-  "revision": "2026-10-09.2",
+  "revision": "2026-10-09.3",
   "components": [
     {
       "kind": "control-plane",
@@ -16,7 +16,7 @@
             "title": "Hostname",
             "default": "cp-01",
             "minLength": 1,
-            "maxLength": 255,
+            "maxLength": 63,
             "format": "hostname"
           },
           "ip": {
@@ -133,7 +133,7 @@
             "title": "Hostname",
             "default": "worker-01",
             "minLength": 1,
-            "maxLength": 255,
+            "maxLength": 63,
             "format": "hostname"
           },
           "ip": {
@@ -177,6 +177,16 @@
             "default": "",
             "maxLength": 63,
             "description": "Zone or independent failure domain; required for HA."
+          },
+          "cri": {
+            "type": "string",
+            "title": "Container Runtime",
+            "default": "containerd",
+            "enum": [
+              "containerd",
+              "cri-o"
+            ],
+            "description": "Runtime installed and used on this host."
           }
         },
         "required": [
@@ -193,7 +203,8 @@
         "cpu",
         "memory",
         "role",
-        "failureDomain"
+        "failureDomain",
+        "cri"
       ],
       "versions": [],
       "requires": [
@@ -215,7 +226,7 @@
             "title": "Hostname",
             "default": "etcd-01",
             "minLength": 1,
-            "maxLength": 255,
+            "maxLength": 63,
             "format": "hostname"
           },
           "ip": {
@@ -251,6 +262,16 @@
             "default": "",
             "maxLength": 63,
             "description": "Zone or independent failure domain; required for HA."
+          },
+          "cri": {
+            "type": "string",
+            "title": "Container Runtime",
+            "default": "containerd",
+            "enum": [
+              "containerd",
+              "cri-o"
+            ],
+            "description": "Runtime installed and used on this host."
           }
         },
         "required": [
@@ -265,7 +286,8 @@
         "ip",
         "mode",
         "dataDir",
-        "failureDomain"
+        "failureDomain",
+        "cri"
       ],
       "versions": [],
       "requires": [
@@ -287,7 +309,7 @@
             "title": "Hostname",
             "default": "lb-01",
             "minLength": 1,
-            "maxLength": 255,
+            "maxLength": 63,
             "format": "hostname"
           },
           "vip": {
@@ -331,6 +353,29 @@
             "default": "",
             "maxLength": 255,
             "description": "One domain per replica, separated by commas; HA needs at least two distinct domains."
+          },
+          "memberIps": {
+            "type": "string",
+            "title": "LB Member IPs",
+            "default": "10.0.0.6",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "One physical IPv4 address per LB replica, separated by commas; separate from the VIP."
+          },
+          "vipPrefix": {
+            "type": "integer",
+            "title": "VIP Prefix Length",
+            "default": 24,
+            "minimum": 1,
+            "maximum": 32,
+            "description": "Prefix assigned by Keepalived on the LB network."
+          },
+          "networkInterface": {
+            "type": "string",
+            "title": "LB Network Interface",
+            "default": "",
+            "maxLength": 15,
+            "description": "Interface carrying the VIP; empty detects the route to the VIP."
           }
         },
         "required": [
@@ -346,7 +391,10 @@
         "port",
         "engine",
         "replicas",
-        "failureDomains"
+        "failureDomains",
+        "memberIps",
+        "vipPrefix",
+        "networkInterface"
       ],
       "versions": [],
       "requires": [
@@ -490,6 +538,14 @@
             "enum": [
               "41.7.0"
             ]
+          },
+          "tlsDomain": {
+            "type": "string",
+            "title": "TLS Domain",
+            "default": "ingress.local",
+            "format": "hostname",
+            "minLength": 1,
+            "maxLength": 253
           }
         },
         "required": [
@@ -503,7 +559,8 @@
         "provider",
         "replicas",
         "tls",
-        "version"
+        "version",
+        "tlsDomain"
       ],
       "versions": [
         {
@@ -545,10 +602,11 @@
           },
           "capacity": {
             "type": "integer",
-            "title": "Capacity (GB)",
+            "title": "Initial Volume Capacity (GiB)",
             "default": 500,
             "minimum": 1,
-            "maximum": 1048576
+            "maximum": 1048576,
+            "description": "Capacity of the generated cluster-data PVC; replicas and reclaim policy use the selected StorageClass."
           },
           "reclaim": {
             "type": "string",
@@ -629,10 +687,11 @@
           },
           "port": {
             "type": "integer",
-            "title": "Port",
-            "default": 5000,
-            "minimum": 1,
-            "maximum": 65535
+            "title": "HTTPS NodePort",
+            "default": 30500,
+            "minimum": 30000,
+            "maximum": 32767,
+            "description": "HTTPS NodePort reachable on a worker; the host is mapped to the first worker."
           },
           "backend": {
             "type": "string",

@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test"
+import { generatedBundle } from "./bundle-fixture.mjs"
 import { readFileSync } from "node:fs"
 import { analysisResponse, failedAnalysis } from "./analysis-fixture.mjs"
 
 const catalog = JSON.parse(readFileSync(new URL("../../backend/shared/catalog/catalog.json", import.meta.url), "utf8"))
 const requestId = "7306d6c4-f70f-494c-85a5-1c17c684871a"
-async function setup(page, { role = "editor", failFirst = false, diagnostics = () => [] } = {}) {
+async function setup(page, { role = "editor", failFirst = false, diagnostics = () => [], corruptBundle = false, generationFailure = false } = {}) {
   const state = { graphs: [], generations: [], errors: [] }
   page.on("pageerror", (error) => state.errors.push(error.message))
   await page.addInitScript((role) => {
@@ -25,7 +26,10 @@ async function setup(page, { role = "editor", failFirst = false, diagnostics = (
     if (path === "/api/v1/generate") {
       if (role === "viewer") throw new Error("Viewer requested generation")
       state.generations.push(route.request().postDataJSON())
-      return json(200, { kubeadm_config: "# Server kubeadm fixture\napiVersion: kubeadm.k8s.io/v1beta4\n", provision_script: "# Server provision fixture\n", join_script: "# Server join fixture\n" })
+      if (generationFailure && state.generations.length === 1) return json(400, { error: { code: "validation_failed", message: "Installation settings are invalid", details: [{ field: "nodes[1].properties.cri", message: "Runtime installation rejected." }] }, request_id: requestId })
+      const bundle = generatedBundle(route.request().postDataJSON().topology)
+      if (corruptBundle) bundle.artifacts[0].content += "tampered"
+      return json(200, bundle)
     }
     throw new Error("Unexpected API request: " + path)
   })
@@ -105,12 +109,46 @@ test("generation displays server artifacts and order without simulating executio
   const console = page.getByRole("region", { name: "Generated plan and artifacts" })
   await expect(console).toContainText("Plan and artifacts are ready for review.")
   await expect(console).toContainText("Infrastructure execution is not connected.")
-  await console.getByRole("tab", { name: "Application order" }).click()
-  await expect(console.getByRole("list", { name: "Application stages" }).getByRole("listitem").first()).toContainText("Load Balancer")
-  await console.getByRole("tab", { name: "kubeadm-config" }).click()
+  await console.getByRole("tab", { name: "Installation order" }).click()
+  await expect(console.getByRole("list", { name: "Installation steps" }).getByRole("listitem").first()).toContainText("Prepare Control Plane")
+  await console.getByRole("tab", { name: /^Files/ }).click()
+  await console.getByRole("navigation", { name: "Installation files" }).getByRole("button", { name: "hosts/cp-01/kubeadm-init.yaml", exact: true }).click()
   await expect(console).toContainText("Server kubeadm fixture")
+  const downloadEvent = page.waitForEvent("download")
+  await console.getByRole("button", { name: "Download bundle" }).click()
+  const download = await downloadEvent
+  expect(download.suggestedFilename()).toBe("helmsman-aaaaaaaaaaaa.tar")
+  const archive = readFileSync(await download.path())
+  expect(archive.toString()).toContain("Server kubeadm fixture")
+  expect(archive.toString()).toContain("hosts/cp-01/kubeadm-init.yaml")
   await expect(page.locator(".react-flow__node").filter({ hasText: /\bready\b/i })).toHaveCount(0)
   expect(state.generations).toHaveLength(1)
   expect(state.generations[0]).not.toHaveProperty("kubernetes_version")
+  expect(state.errors).toEqual([])
+})
+
+
+test("checksum failure prevents exporting a malformed installation bundle", async ({ page }) => {
+  const state = await setup(page, { corruptBundle: true })
+  await expect(page.getByRole("button", { name: "Generate artifacts" })).toBeEnabled()
+  await page.getByRole("button", { name: "Generate artifacts" }).click()
+  const console = page.getByRole("region", { name: "Generated plan and artifacts" })
+  await expect(console).toContainText("checksum mismatch")
+  await expect(console.getByRole("button", { name: "Download bundle" })).toBeDisabled()
+  expect(state.errors).toEqual([])
+})
+
+test("generation field errors reach Inspector and clear after changing the configuration", async ({ page }) => {
+  const state = await setup(page, { generationFailure: true })
+  await page.locator(".react-flow__node").filter({ hasText: "cp-01" }).click()
+  await expect(page.getByRole("button", { name: "Generate artifacts" })).toBeEnabled()
+  await page.getByRole("button", { name: "Generate artifacts" }).click()
+  await expect(page.getByRole("complementary", { name: "Inspector" }).getByRole("alert")).toContainText("Runtime installation rejected.")
+  await expect(page.getByRole("region", { name: "Generated plan and artifacts" })).toContainText(requestId)
+  await page.getByRole("combobox", { name: "Container Runtime" }).click()
+  await page.getByRole("option", { name: "cri-o", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Generate artifacts" })).toBeEnabled()
+  await page.getByRole("button", { name: "Generate artifacts" }).click()
+  await expect(page.getByRole("region", { name: "Generated plan and artifacts" })).toContainText("Plan and artifacts are ready for review.")
   expect(state.errors).toEqual([])
 })

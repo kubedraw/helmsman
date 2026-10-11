@@ -53,6 +53,7 @@ func Analyze(graph *api.Topology) api.AnalyzeResponse {
 	a.checkCycles()
 	a.checkConnections()
 	a.checkNetworks()
+	a.checkLoadBalancers()
 	a.checkHA()
 	a.result.Errors = uniqueIssues(a.result.Errors)
 	a.result.Warnings = uniqueIssues(a.result.Warnings)
@@ -84,6 +85,9 @@ func setting(node api.Node, key string) string {
 	}
 	if key == "hostname" {
 		return node.Name
+	}
+	if (key == "ip" || key == "vip") && node.IP != "" {
+		return node.IP
 	}
 	return catalog.DefaultProperty(node.Type, key)
 }

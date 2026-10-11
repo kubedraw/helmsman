@@ -17,7 +17,7 @@
 | DELETE | /projects/{id} | editor/admin | 204, без тела |
 | POST | /validate | Любая роль | 200, valid и errors |
 | POST | /analyze | Любая роль | valid/errors/warnings, HA, зависимости и стадии; при ошибках без плана |
-| POST | /generate | editor/admin | 200, kubeadm_config/provision_script/join_script |
+| POST | /generate | editor/admin | 200, canonical artifacts/steps, ревизия, SHA-256 и совместимые поля |
 | POST | /apply | editor/admin | 200, status/stdout/stderr |
 | GET | /catalog | Любая роль | 200, revision/components/compatibility_rules и прежние списки версий |
 | GET | /openapi.yaml | Без JWT | 200, спецификация YAML |
@@ -112,3 +112,9 @@ pnpm --dir frontend dev
 /analyze использует те же семантические правила, что /validate и /generate. AnalyzeResponse содержит errors/warnings, bootstrap_node_id, api_endpoint, ha, dependencies, node_order и stages. Ошибочный граф получает HTTP 200, valid:false и пустые dependencies/node_order/stages; /generate для него возвращает 400 validation_failed. Порядок детерминирован, CNI зависит от bootstrap API, а графовые связи не подменяют порядок установки. Подробнее — [topology.md](topology.md).
 
 Поддерживаются максимум 1000 узлов и 5000 связей. Явный kubernetes_version проверяется как эффективная версия всех control-plane; frontend передаёт его только при явном переопределении. Для external etcd YAML включает endpoints и пути клиентских сертификатов.
+
+## Установочный пакет
+
+OpenAPI 1.4.0 расширяет GenerateResponse: bundle_version, topology_hash, catalog_revision, artifacts, steps и warnings. Каждая Artifact содержит path/content/mode/kind/node_id/sha256; steps описывают подготовку, PKI и зависимости исполнения по целевым IP. kubeadm_config/provision_script/join_script равны каноническим файлам пакета. Ошибки параметров генерации возвращают 400 validation_failed с details; приватные данные генерируются только при исполнении на Linux.
+
+[Устройство пакета, экспорт TAR и параметры узлов](generation.md).

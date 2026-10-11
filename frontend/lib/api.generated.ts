@@ -133,7 +133,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Generate kubeadm configuration and shell scripts */
+        /** Generate a deterministic host and cluster installation bundle */
         post: operations["generateArtifacts"];
         delete?: never;
         options?: never;
@@ -349,9 +349,40 @@ export interface components {
             /** @description Optional version, with or without v; otherwise node properties are used. */
             kubernetes_version?: string;
         };
+        Artifact: {
+            path: string;
+            content: string;
+            /** @enum {string} */
+            mode: "0600" | "0644" | "0700";
+            /** @enum {string} */
+            kind: "script" | "config" | "manifest" | "documentation";
+            node_id: string;
+            sha256: string;
+        };
+        GenerationStep: {
+            id: string;
+            node_id: string;
+            host: string;
+            stage: number;
+            title: string;
+            artifact_path: string;
+            depends_on: string[];
+            /** @enum {string} */
+            scope: "host" | "cluster" | "operator";
+        };
         GenerateResponse: {
+            /** @enum {string} */
+            bundle_version: "1";
+            topology_hash: string;
+            catalog_revision: string;
+            artifacts: components["schemas"]["Artifact"][];
+            steps: components["schemas"]["GenerationStep"][];
+            warnings: components["schemas"]["FieldError"][];
+            /** @description Compatibility alias of the bootstrap host kubeadm artifact. */
             kubeadm_config: string;
+            /** @description Compatibility alias of provision.sh in the bundle. */
             provision_script: string;
+            /** @description Compatibility alias of join.sh in the bundle. */
             join_script: string;
         };
         ApplyRequest: {

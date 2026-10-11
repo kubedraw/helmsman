@@ -11,7 +11,10 @@
         "port": "6443",
         "engine": "haproxy",
         "replicas": "1",
-        "failureDomains": ""
+        "failureDomains": "",
+        "memberIps": "10.0.0.6",
+        "vipPrefix": "24",
+        "networkInterface": ""
       }
     },
     {
@@ -40,7 +43,8 @@
         "cpu": "4",
         "memory": "16",
         "role": "general",
-        "failureDomain": ""
+        "failureDomain": "",
+        "cri": "containerd"
       }
     },
     {
@@ -54,7 +58,8 @@
         "cpu": "4",
         "memory": "16",
         "role": "general",
-        "failureDomain": ""
+        "failureDomain": "",
+        "cri": "containerd"
       }
     },
     {

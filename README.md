@@ -118,3 +118,9 @@ bash scripts/check-backend.sh vet
 ## Анализ топологии
 
 Допустимые связи, циклы, IP/CIDR, HA-кворум, домены отказа и зависимости проверяются общей серверной реализацией. Кнопка Analysis показывает стадии; Generate artifacts получает серверные YAML/scripts. HA Template создаёт три control-plane со stacked etcd и резервированную схему. Подробнее — [topology.md](docs/topology.md).
+
+## Генерация установочного пакета
+
+Generate artifacts формирует серверный пакет подготовки хостов, индивидуальных kubeadm init/join, runtime, LB/external etcd и кластерных компонентов Helm. UI проверяет SHA-256/manifest/зависимости и скачивает TAR с исходными правами. Токены, ключи и пароли создаются при исполнении на Linux; в API их нет.
+
+Цель первого испытания — Ubuntu/Debian VM в будущем локальном Proxmox. Создание VM и SSH jobs пока выполняются отдельно. [Файлы, настройки, порядок установки и ограничения](docs/generation.md).
