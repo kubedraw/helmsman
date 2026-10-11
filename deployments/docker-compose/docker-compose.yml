@@ -79,9 +79,19 @@ services:
       context: ../../
       dockerfile: backend/provisioner/Dockerfile
     container_name: helmsman-provisioner
-    environment: *service-environment
+    environment:
+      <<: *service-environment
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: helmsman
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      DB_NAME: helmsman
     secrets:
       - jwt_secret
+      - db_password
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   executor:
     build:

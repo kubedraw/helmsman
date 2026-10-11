@@ -52,11 +52,14 @@ func (r *projectRepository) Create(project *Project) error {
 		project.CreatedAt,
 		project.UpdatedAt,
 	)
+	if err == nil {
+		project.Revision = 1
+	}
 	return err
 }
 
 func (r *projectRepository) GetByID(id, userID string) (*Project, error) {
-	query := `SELECT id, name, description, user_id, topology, status, created_at, updated_at FROM projects WHERE id = $1 AND user_id = $2`
+	query := `SELECT id, name, description, user_id, topology, status, created_at, updated_at, revision FROM projects WHERE id = $1 AND user_id = $2`
 	var p Project
 	var topology sql.NullString
 
@@ -69,6 +72,7 @@ func (r *projectRepository) GetByID(id, userID string) (*Project, error) {
 		&p.Status,
 		&p.CreatedAt,
 		&p.UpdatedAt,
+		&p.Revision,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -85,7 +89,7 @@ func (r *projectRepository) GetByID(id, userID string) (*Project, error) {
 }
 
 func (r *projectRepository) List(userID string) ([]Project, error) {
-	query := `SELECT id, name, description, user_id, topology, status, created_at, updated_at FROM projects WHERE user_id = $1 ORDER BY created_at DESC`
+	query := `SELECT id, name, description, user_id, topology, status, created_at, updated_at, revision FROM projects WHERE user_id = $1 ORDER BY created_at DESC`
 	rows, err := r.db.Query(query, userID)
 	if err != nil {
 		return nil, err
@@ -106,6 +110,7 @@ func (r *projectRepository) List(userID string) ([]Project, error) {
 			&p.Status,
 			&p.CreatedAt,
 			&p.UpdatedAt,
+			&p.Revision,
 		)
 		if err != nil {
 			return nil, err
@@ -135,7 +140,7 @@ func (r *projectRepository) Update(project *Project) error {
 		topology = nil
 	}
 
-	_, err := r.db.Exec(query,
+	err := r.db.QueryRow(query+" RETURNING revision",
 		project.Name,
 		project.Description,
 		topology,
@@ -143,7 +148,7 @@ func (r *projectRepository) Update(project *Project) error {
 		project.UpdatedAt,
 		project.ID,
 		project.UserID,
-	)
+	).Scan(&project.Revision)
 	return err
 }
 

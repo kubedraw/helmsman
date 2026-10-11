@@ -1,15 +1,24 @@
 package main
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/kubedraw/helmsman/backend/provisioner/handler"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
+	"github.com/kubedraw/helmsman/backend/shared/jobs"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
+	"github.com/kubedraw/helmsman/backend/shared/migrations"
+	_ "github.com/lib/pq"
 )
 
 func main() {
@@ -26,19 +35,48 @@ func main() {
 		slog.String("env", cfg.Env),
 	)
 
-	mux := newRouter(cfg)
+	if err := cfg.ValidateDatabase(); err != nil {
+		log.Error("Database configuration", "error", err)
+		os.Exit(1)
+	}
+	db, err := sql.Open("postgres", cfg.DatabaseDSN())
+	if err != nil {
+		log.Error("Open database", "error", err)
+		os.Exit(1)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(12)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err = migrations.Apply(ctx, db); err != nil {
+		log.Error("Migrate database", "error", err)
+		os.Exit(1)
+	}
+	store := &jobs.Store{DB: db}
+	workerDone := make(chan struct{})
+	go func() { defer close(workerDone); store.Run(ctx, "simulation", handler.SimulationProcessor(store)) }()
+	mux := newRouter(cfg, store)
 
 	httpHandler := middleware.Stack(cfg, log, mux)
 
 	addr := ":8083"
 	log.Info("Server starting", "address", addr)
 
-	if err := httpx.NewServer(addr, httpHandler).ListenAndServe(); err != nil {
+	server := httpx.NewServer(addr, httpHandler)
+	go func() {
+		<-ctx.Done()
+		end, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_ = server.Shutdown(end)
+	}()
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("Server failed", "error", err)
 	}
+	stop()
+	<-workerDone
 }
 
-func newRouter(cfg *config.Config) http.Handler {
+func newRouter(cfg *config.Config, stores ...*jobs.Store) http.Handler {
 	provisionerHandler := handler.NewProvisionerHandler()
 
 	mux := httpx.NewRouter()
@@ -47,5 +85,19 @@ func newRouter(cfg *config.Config) http.Handler {
 
 	mux.Handle("POST /api/v1/generate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(provisionerHandler.Generate))))
 
+	if len(stores) > 0 {
+		h := &handler.JobHandler{Store: stores[0]}
+		protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
+		write := func(fn http.HandlerFunc) http.Handler { return protect(middleware.RequireRoles("editor", "admin")(fn)) }
+		mux.Handle("POST /api/v1/jobs", write(h.Create))
+		mux.Handle("GET /api/v1/jobs", protect(http.HandlerFunc(h.List)))
+		mux.Handle("GET /api/v1/jobs/{id}", protect(http.HandlerFunc(h.Get)))
+		mux.Handle("GET /api/v1/jobs/{id}/events", protect(http.HandlerFunc(h.Events)))
+		mux.Handle("GET /api/v1/jobs/{id}/result", protect(http.HandlerFunc(h.Result)))
+		mux.Handle("GET /api/v1/jobs/{id}/artifacts", protect(http.HandlerFunc(h.Artifacts)))
+		mux.Handle("GET /api/v1/jobs/{id}/logs", protect(http.HandlerFunc(h.Logs)))
+		mux.Handle("GET /api/v1/artifacts/{id}/download", protect(http.HandlerFunc(h.Download)))
+		mux.Handle("POST /api/v1/jobs/{id}/cancel", write(h.Cancel))
+	}
 	return mux
 }

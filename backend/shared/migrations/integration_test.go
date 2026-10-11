@@ -71,7 +71,7 @@ func TestPostgresFreshDatabaseConcurrentStartupAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 2 {
+	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 4 {
 		t.Fatalf("count=%d err=%v", count, err)
 	}
 	if _, err := db.Exec("INSERT INTO users (email,password) VALUES ('fresh@example.com','test-hash')"); err != nil {
@@ -150,7 +150,7 @@ func TestPostgresMigrationFailureRollsBackAndReleasesLock(t *testing.T) {
 func TestPostgresRejectsChangedHistoryAndOlderBuilds(t *testing.T) {
 	for _, statement := range []string{
 		"UPDATE helmsman_schema_migrations SET checksum='changed' WHERE version=1",
-		"INSERT INTO helmsman_schema_migrations (version,name,checksum) VALUES (3,'000003_future.sql','future')",
+		"INSERT INTO helmsman_schema_migrations (version,name,checksum) VALUES (999,'999999_future.sql','future')",
 	} {
 		t.Run(statement, func(t *testing.T) {
 			db := testDatabase(t)

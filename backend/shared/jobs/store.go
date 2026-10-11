@@ -1,0 +1,276 @@
+// Package jobs stores immutable graph snapshots and a durable, fenced job queue.
+package jobs
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/lib/pq"
+	"time"
+)
+
+var ErrNotFound = errors.New("job or project not found")
+var ErrConflict = errors.New("graph revision changed or an active job already exists")
+var ErrLeaseLost = errors.New("job lease lost")
+var ErrQuota = errors.New("job queue quota exceeded")
+
+type Store struct{ DB *sql.DB }
+type Claimed struct {
+	Job     api.Job
+	Runner  string
+	Timeout time.Duration
+}
+
+const columns = "id,project_id,user_id,mode,status,graph_revision,topology,topology_hash,created_at,started_at,completed_at,cancel_requested,error,result_code"
+
+type scanner interface{ Scan(...any) error }
+
+func scan(row scanner) (api.Job, error) {
+	var j api.Job
+	var graph []byte
+	err := row.Scan(&j.ID, &j.ProjectID, &j.UserID, &j.Mode, &j.Status, &j.GraphRevision, &graph, &j.TopologyHash, &j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.CancelRequested, &j.Error, &j.ResultCode)
+	j.Topology = json.RawMessage(graph)
+	return j, err
+}
+func (s *Store) Create(ctx context.Context, user, project string, revision int64, mode string, seconds int) (api.Job, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return api.Job{}, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user); err != nil {
+		return api.Job{}, err
+	}
+	var graph []byte
+	var actual int64
+	err = tx.QueryRowContext(ctx, "SELECT topology,revision FROM projects WHERE id=$1 AND user_id=$2 FOR UPDATE", project, user).Scan(&graph, &actual)
+	if errors.Is(err, sql.ErrNoRows) {
+		return api.Job{}, ErrNotFound
+	}
+	if err != nil {
+		return api.Job{}, err
+	}
+	if actual != revision {
+		return api.Job{}, ErrConflict
+	}
+	if len(graph) == 0 || string(graph) == "null" {
+		return api.Job{}, ErrConflict
+	}
+	var queued int
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs WHERE user_id=$1 AND status IN ('queued','running')", user).Scan(&queued); err != nil {
+		return api.Job{}, err
+	}
+	if queued >= 8 {
+		return api.Job{}, ErrQuota
+	}
+	id := uuid.NewString()
+	hash := fmt.Sprintf("%x", sha256.Sum256(graph))
+	j, err := scan(tx.QueryRowContext(ctx, `INSERT INTO jobs(id,project_id,user_id,mode,status,graph_revision,topology,topology_hash,timeout_seconds)
+ VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8) RETURNING `+columns, id, project, user, mode, revision, graph, hash, seconds))
+	if err != nil {
+		var p *pq.Error
+		if errors.As(err, &p) && p.Code == "23505" {
+			return api.Job{}, ErrConflict
+		}
+		return api.Job{}, err
+	}
+	if err = event(ctx, tx, id, "status", "Job queued", "", "queued"); err != nil {
+		return api.Job{}, err
+	}
+	return j, tx.Commit()
+}
+func (s *Store) Get(ctx context.Context, id, user string) (api.Job, error) {
+	j, err := scan(s.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM jobs WHERE id=$1 AND user_id=$2", id, user))
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return j, err
+}
+func (s *Store) List(ctx context.Context, user, project string) ([]api.Job, error) {
+	rows, err := s.DB.QueryContext(ctx, "SELECT "+columns+" FROM jobs WHERE user_id=$1 AND ($2='' OR project_id::text=$2) ORDER BY created_at DESC,id DESC LIMIT 100", user, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []api.Job{}
+	for rows.Next() {
+		j, e := scan(rows)
+		if e != nil {
+			return nil, e
+		}
+		result = append(result, j)
+	}
+	return result, rows.Err()
+}
+func (s *Store) Cancel(ctx context.Context, id, user string) (api.Job, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return api.Job{}, err
+	}
+	defer tx.Rollback()
+	j, err := scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM jobs WHERE id=$1 AND user_id=$2 FOR UPDATE", id, user))
+	if errors.Is(err, sql.ErrNoRows) {
+		return j, ErrNotFound
+	}
+	if err != nil {
+		return j, err
+	}
+	if !Terminal(j.Status) && !j.CancelRequested {
+		status := j.Status
+		if status == "queued" {
+			status = "cancelled"
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE jobs SET cancel_requested=true,status=$2,result_code=CASE WHEN $2='cancelled' THEN 'cancelled' ELSE result_code END,completed_at=CASE WHEN $2='cancelled' THEN now() ELSE completed_at END WHERE id=$1", id, status)
+		if err != nil {
+			return j, err
+		}
+		if err = event(ctx, tx, id, "status", "Cancellation requested", "", status); err != nil {
+			return j, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return j, err
+	}
+	return s.Get(ctx, id, user)
+}
+func Terminal(status string) bool {
+	return status == "succeeded" || status == "failed" || status == "cancelled" || status == "interrupted"
+}
+func event(ctx context.Context, tx *sql.Tx, id, kind, message, step, status string) error {
+	_, err := tx.ExecContext(ctx, "WITH seq AS (UPDATE jobs SET next_sequence=next_sequence+1 WHERE id=$1 RETURNING next_sequence) INSERT INTO job_events(job_id,sequence,kind,message,step_id,status) SELECT $1,next_sequence,$2,$3,$4,$5 FROM seq", id, kind, message, step, status)
+	return err
+}
+func (s *Store) Claim(ctx context.Context, mode string) (*Claimed, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	runner := uuid.NewString()
+	var id string
+	var seconds int
+	err = tx.QueryRowContext(ctx, "SELECT id,timeout_seconds FROM jobs WHERE status='queued' AND mode=$1 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1", mode).Scan(&id, &seconds)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE jobs SET status='running',started_at=now(),runner_id=$2,lease_until=now()+interval '30 seconds' WHERE id=$1", id, runner)
+	if err != nil {
+		return nil, err
+	}
+	if err = event(ctx, tx, id, "status", "Job started", "", "running"); err != nil {
+		return nil, err
+	}
+	j, err := scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM jobs WHERE id=$1", id))
+	if err != nil {
+		return nil, err
+	}
+	return &Claimed{Job: j, Runner: runner, Timeout: time.Duration(seconds) * time.Second}, tx.Commit()
+}
+func (s *Store) Heartbeat(ctx context.Context, c *Claimed) (bool, error) {
+	var cancel bool
+	err := s.DB.QueryRowContext(ctx, "UPDATE jobs SET lease_until=now()+interval '30 seconds' WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() RETURNING cancel_requested", c.Job.ID, c.Runner).Scan(&cancel)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrLeaseLost
+	}
+	return cancel, err
+}
+func (s *Store) Emit(ctx context.Context, c *Claimed, kind, message, step, status string) error {
+	if len(message) > 16<<10 {
+		message = message[:16<<10]
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var id string
+	err = tx.QueryRowContext(ctx, "SELECT id FROM jobs WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() FOR UPDATE", c.Job.ID, c.Runner).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrLeaseLost
+	}
+	if err != nil {
+		return err
+	}
+	if err = event(ctx, tx, id, kind, message, step, status); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func (s *Store) Finish(ctx context.Context, c *Claimed, status, code, message string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var actual string
+	err = tx.QueryRowContext(ctx, "UPDATE jobs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE $3 END,result_code=CASE WHEN cancel_requested THEN 'cancelled' ELSE $4 END,error=$5,completed_at=now(),lease_until=NULL WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() RETURNING status", c.Job.ID, c.Runner, status, code, message).Scan(&actual)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrLeaseLost
+	}
+	if err != nil {
+		return err
+	}
+	if err = event(ctx, tx, c.Job.ID, "status", "Job finished", "", actual); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func (s *Store) Recover(ctx context.Context) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, "UPDATE jobs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'interrupted' END,result_code='runner_lost',error='Worker lease expired; no commands were automatically retried',completed_at=now(),lease_until=NULL WHERE status='running' AND lease_until<now() RETURNING id,status")
+	if err != nil {
+		return err
+	}
+	type item struct{ id, status string }
+	items := []item{}
+	for rows.Next() {
+		var v item
+		if err = rows.Scan(&v.id, &v.status); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, v)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, v := range items {
+		if err = event(ctx, tx, v.id, "status", "Worker lost", "", v.status); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+func (s *Store) Events(ctx context.Context, id, user string, after int64) ([]api.JobEvent, error) {
+	if _, err := s.Get(ctx, id, user); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.QueryContext(ctx, "SELECT sequence,kind,message,step_id,status,created_at FROM job_events WHERE job_id=$1 AND sequence>$2 ORDER BY sequence LIMIT 200", id, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []api.JobEvent{}
+	for rows.Next() {
+		var v api.JobEvent
+		if err = rows.Scan(&v.Sequence, &v.Kind, &v.Message, &v.StepID, &v.Status, &v.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, v)
+	}
+	return items, rows.Err()
+}
