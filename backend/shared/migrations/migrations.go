@@ -126,3 +126,20 @@ func apply(ctx context.Context, db *sql.DB, source fs.FS) error {
 	}
 	return nil
 }
+
+// Ready rejects missing migrations and a schema newer than this application.
+func Ready(ctx context.Context, db *sql.DB) error {
+	pending, e := load(scripts)
+	if e != nil {
+		return e
+	}
+	var count, version int
+	e = db.QueryRowContext(ctx, "SELECT count(*),COALESCE(max(version),0) FROM helmsman_schema_migrations").Scan(&count, &version)
+	if e != nil {
+		return e
+	}
+	if count != len(pending) || version != len(pending) {
+		return fmt.Errorf("database schema version mismatch")
+	}
+	return nil
+}

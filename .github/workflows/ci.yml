@@ -87,3 +87,25 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Test topology, catalog and project UI
         run: pnpm test:e2e
+
+
+  containers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dockerfile:
+          - backend/auth/Dockerfile
+          - backend/storage/Dockerfile
+          - backend/topology/Dockerfile
+          - backend/provisioner/Dockerfile
+          - backend/executor/Dockerfile
+          - backend/catalog/Dockerfile
+          - backend/api-gateway/Dockerfile
+          - backend/shared/Dockerfile.migrate
+          - frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose runtime configuration
+        run: node scripts/check-containers.mjs
+      - name: Build nonroot image
+        run: docker build -f "${{ matrix.dockerfile }}" -t helmsman-ci:test .

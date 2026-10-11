@@ -1,10 +1,7 @@
-/** @type {import('next').NextConfig} */
+import { fileURLToPath } from "node:url"
 const nextConfig = {
-  images: { unoptimized: true },
-  async rewrites() {
-    const backend = (process.env.HELMSMAN_API_URL || "http://localhost:8000").replace(/\/+$/, "")
-    return [{ source: "/api/v1/:path*", destination: backend + "/api/v1/:path*" }]
-  },
+ output: "standalone",
+ outputFileTracingRoot: fileURLToPath(new URL(".", import.meta.url)),
+ images: { unoptimized: true },
 }
-
 export default nextConfig

@@ -21,7 +21,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 )
 
 func main() {
@@ -34,6 +33,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	done := make(chan struct{})
+	var database *sql.DB
 	var callback ssh.HostKeyCallback
 	if cfg.AllowLegacyApply {
 		callback, e = knownhosts.New(cfg.SSHKnownHostsFile)
@@ -48,6 +48,12 @@ func main() {
 			log.Error("Invalid execution inventory", "error", e)
 			os.Exit(1)
 		}
+		for _, host := range inventory.Hosts {
+			if _, e = remote.NewClient(host, inventory.KnownHostsFile); e != nil {
+				log.Error("Invalid SSH credential or trust configuration")
+				os.Exit(1)
+			}
+		}
 		if e = cfg.ValidateDatabase(); e != nil {
 			log.Error("Invalid database configuration")
 			os.Exit(1)
@@ -58,7 +64,8 @@ func main() {
 			os.Exit(1)
 		}
 		defer db.Close()
-		db.SetMaxOpenConns(12)
+		httpx.ConfigureDatabase(db)
+		database = db
 		if e = migrations.Apply(ctx, db); e != nil {
 			log.Error("Migrate database", "error", e)
 			os.Exit(1)
@@ -69,15 +76,21 @@ func main() {
 	} else {
 		close(done)
 	}
-	server := httpx.NewServer(":8084", middleware.Stack(cfg, log, handler.NewExecutorHandler(callback).Routes(cfg)))
-	go func() {
-		<-ctx.Done()
-		end, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		_ = server.Shutdown(end)
-	}()
+	lifecycle := httpx.NewLifecycle(database)
+	if cfg.ExecutionEnabled {
+		lifecycle.Check = func(context.Context) error {
+			select {
+			case <-done:
+				return errors.New("execution worker stopped")
+			default:
+				return nil
+			}
+		}
+	}
+	server := httpx.NewServer(cfg.Address(8084), lifecycle.Handler(middleware.Stack(cfg, log, handler.NewExecutorHandler(callback).Routes(cfg))))
+
 	log.Info("Executor starting", "execution_enabled", cfg.ExecutionEnabled)
-	if e = server.ListenAndServe(); e != nil && !errors.Is(e, http.ErrServerClosed) {
+	if e = httpx.Serve(ctx, server, lifecycle); e != nil && !errors.Is(e, http.ErrServerClosed) {
 		log.Error("Server failed", "error", e)
 	}
 	stop()

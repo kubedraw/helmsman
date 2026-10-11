@@ -10,7 +10,7 @@ import (
 
 func clearConfig(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"JWT_SECRET", "JWT_SECRET_FILE", "DB_PASSWORD", "DB_PASSWORD_FILE", "PORT", "DB_PORT", "REDIS_PORT", "HTTP_RATE_PER_MINUTE", "HTTP_RATE_BURST", "HTTP_MAX_BODY_BYTES", "JWT_EXPIRY", "JWT_ISSUER", "JWT_AUDIENCE"} {
+	for _, name := range []string{"JWT_SECRET", "JWT_SECRET_FILE", "DB_PASSWORD", "DB_PASSWORD_FILE", "PORT", "DB_PORT", "REDIS_PORT", "HTTP_RATE_PER_MINUTE", "HTTP_RATE_BURST", "HTTP_MAX_BODY_BYTES", "JWT_EXPIRY", "JWT_ISSUER", "JWT_AUDIENCE", "ENV", "DB_SSL_MODE", "DB_SSL_ROOT_CERT", "EXECUTION_ENABLED", "EXECUTION_INVENTORY_FILE", "ALLOW_LEGACY_APPLY"} {
 		t.Setenv(name, "")
 	}
 }
@@ -81,5 +81,31 @@ func TestInvalidConfiguration(t *testing.T) {
 				t.Fatal("invalid configuration accepted")
 			}
 		})
+	}
+}
+
+func TestProductionDatabaseRequiresVerifiedTLS(t *testing.T) {
+	clearConfig(t)
+	t.Setenv("JWT_SECRET", strings.Repeat("a", 48))
+	t.Setenv("DB_PASSWORD", strings.Repeat("b", 32))
+	t.Setenv("ENV", "production")
+	cfg, e := Load()
+	if e != nil || cfg.DBSSLMode != "verify-full" || cfg.ValidateDatabase() != nil {
+		t.Fatal(cfg, e)
+	}
+	t.Setenv("DB_SSL_MODE", "disable")
+	cfg, e = Load()
+	if e != nil || cfg.ValidateDatabase() == nil {
+		t.Fatal("production accepted unverified DB")
+	}
+	t.Setenv("DB_SSL_MODE", "verify-full")
+	t.Setenv("DB_SSL_ROOT_CERT", "/run/secrets/db-ca.crt")
+	cfg, e = Load()
+	if e != nil {
+		t.Fatal(e)
+	}
+	u, _ := url.Parse(cfg.DatabaseDSN())
+	if u.Query().Get("sslrootcert") != "/run/secrets/db-ca.crt" || u.Query().Get("connect_timeout") != "5" {
+		t.Fatal("TLS or timeout missing")
 	}
 }

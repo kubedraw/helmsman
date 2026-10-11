@@ -100,15 +100,10 @@ test("React Flow conversion produces API node/edge DTOs and string properties", 
   })
 })
 
-test("Next rewrite forwards the API version without stripping it", async () => {
-  const { default: config } = await import("../next.config.mjs")
-  const [rewrite] = await config.rewrites()
-  assert.equal(rewrite.source, "/api/v1/:path*")
-  assert.ok(rewrite.destination.endsWith("/api/v1/:path*"))
-  const { readFile } = require("node:fs/promises")
-  const { join } = require("node:path")
-  const example = await readFile(join(__dirname, "../.env.example"), "utf8")
-  assert.match(example, /^NEXT_PUBLIC_API_BASE=\/api\/v1\s*$/m)
+test("standalone build keeps the API upstream runtime-configurable", async () => {
+  const {default: config} = await import("../next.config.mjs")
+  assert.equal(config.output, "standalone")
+  assert.equal(config.rewrites, undefined)
 })
 
 test("generation overrides are explicit and analysis/generation support cancellation", async (t) => {

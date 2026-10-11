@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/kubedraw/helmsman/backend/auth/handler"
 	"github.com/kubedraw/helmsman/backend/auth/repository"
@@ -28,6 +29,8 @@ func main() {
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	log.Info("Starting auth service",
 		slog.String("app", cfg.AppName),
@@ -47,13 +50,14 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+	httpx.ConfigureDatabase(db)
 
-	if err := db.Ping(); err != nil {
+	if err := db.PingContext(ctx); err != nil {
 		log.Error("Database ping failed", "error", err)
 		os.Exit(1)
 	}
 	log.Info("Connected to PostgreSQL")
-	if err := migrations.Apply(context.Background(), db); err != nil {
+	if err := migrations.Apply(ctx, db); err != nil {
 		log.Error("Database migration failed", "error", err)
 		os.Exit(1)
 	}
@@ -73,10 +77,11 @@ func main() {
 
 	httpHandler := middleware.Stack(cfg, log, mux)
 
-	addr := fmt.Sprintf(":%d", cfg.Port+1) // auth на порту 8081
+	addr := cfg.Address(8081)
 	log.Info("Server starting", "address", addr)
 
-	if err := httpx.NewServer(addr, httpHandler).ListenAndServe(); err != nil {
+	lifecycle := httpx.NewLifecycle(db)
+	if err := httpx.Serve(ctx, httpx.NewServer(addr, lifecycle.Handler(httpHandler)), lifecycle); err != nil {
 		log.Error("Server failed", "error", err)
 		os.Exit(1)
 	}

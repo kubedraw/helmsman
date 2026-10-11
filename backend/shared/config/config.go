@@ -22,6 +22,8 @@ type Config struct {
 	DBUser                 string
 	DBPassword             string
 	DBName                 string
+	DBSSLMode              string
+	DBSSLRootCert          string
 	RedisHost              string
 	RedisPort              int
 	JWTSecret              string
@@ -104,6 +106,16 @@ func Load() (*Config, error) {
 	if cfg.AllowLegacyApply && cfg.Env != "development" {
 		return nil, fmt.Errorf("legacy apply is allowed only in development")
 	}
+	cfg.DBSSLMode = getEnv("DB_SSL_MODE", "disable")
+	if cfg.Env == "production" {
+		cfg.DBSSLMode = getEnv("DB_SSL_MODE", "verify-full")
+	}
+	cfg.DBSSLRootCert = os.Getenv("DB_SSL_ROOT_CERT")
+	switch cfg.DBSSLMode {
+	case "disable", "require", "verify-ca", "verify-full":
+	default:
+		return nil, fmt.Errorf("invalid DB_SSL_MODE")
+	}
 	cfg.JWTExpiry = time.Hour
 	if raw := os.Getenv("JWT_EXPIRY"); raw != "" {
 		cfg.JWTExpiry, err = time.ParseDuration(raw)
@@ -115,6 +127,9 @@ func Load() (*Config, error) {
 }
 
 func (c *Config) ValidateDatabase() error {
+	if c.Env == "production" && c.DBSSLMode != "verify-full" {
+		return fmt.Errorf("production database connections require DB_SSL_MODE=verify-full")
+	}
 	if len(strings.TrimSpace(c.DBPassword)) < 16 || c.DBPassword == "helmsman" {
 		return fmt.Errorf("DB_PASSWORD or DB_PASSWORD_FILE must provide a non-default database password of at least 16 bytes")
 	}
@@ -152,7 +167,22 @@ func getEnv(key, fallback string) string {
 // DatabaseDSN escapes credentials rather than interpolating them into SQL connection options.
 func (c *Config) DatabaseDSN() string {
 	u := url.URL{Scheme: "postgres", User: url.UserPassword(c.DBUser, c.DBPassword), Host: net.JoinHostPort(c.DBHost, strconv.Itoa(c.DBPort)), Path: "/" + c.DBName}
-	query := url.Values{"sslmode": {"disable"}}
+	mode := c.DBSSLMode
+	if mode == "" {
+		mode = "disable"
+	}
+	query := url.Values{"sslmode": {mode}, "connect_timeout": {"5"}, "statement_timeout": {"10000"}, "idle_in_transaction_session_timeout": {"30000"}, "application_name": {c.AppName}}
+	if c.DBSSLRootCert != "" {
+		query.Set("sslrootcert", c.DBSSLRootCert)
+	}
 	u.RawQuery = query.Encode()
 	return u.String()
+}
+
+func (c *Config) Address(fallback int) string {
+	port := fallback
+	if os.Getenv("PORT") != "" {
+		port = c.Port
+	}
+	return fmt.Sprintf(":%d", port)
 }

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/kubedraw/helmsman/backend/provisioner/handler"
 	"github.com/kubedraw/helmsman/backend/shared/config"
@@ -45,7 +44,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(12)
+	httpx.ConfigureDatabase(db)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err = migrations.Apply(ctx, db); err != nil {
@@ -59,17 +58,20 @@ func main() {
 
 	httpHandler := middleware.Stack(cfg, log, mux)
 
-	addr := ":8083"
+	addr := cfg.Address(8083)
 	log.Info("Server starting", "address", addr)
 
-	server := httpx.NewServer(addr, httpHandler)
-	go func() {
-		<-ctx.Done()
-		end, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		_ = server.Shutdown(end)
-	}()
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	lifecycle := httpx.NewLifecycle(db)
+	lifecycle.Check = func(context.Context) error {
+		select {
+		case <-workerDone:
+			return errors.New("planning worker stopped")
+		default:
+			return nil
+		}
+	}
+	server := httpx.NewServer(addr, lifecycle.Handler(httpHandler))
+	if err := httpx.Serve(ctx, server, lifecycle); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("Server failed", "error", err)
 	}
 	stop()

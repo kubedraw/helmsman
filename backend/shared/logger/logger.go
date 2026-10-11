@@ -19,5 +19,7 @@ func New(env string) *slog.Logger {
 		handler = slog.NewTextHandler(os.Stdout, opts)
 	}
 
-	return slog.New(handler)
+	log := slog.New(handler)
+	slog.SetDefault(log)
+	return log
 }

@@ -18,6 +18,7 @@ func (r *Router) HandleFunc(pattern string, handler http.HandlerFunc) {
 
 func (r *Router) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	_, pattern := r.mux.Handler(request)
+	observeRoute(request, pattern)
 	if pattern != "" {
 		r.mux.ServeHTTP(w, request)
 		return

@@ -2,13 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/config"
@@ -23,6 +28,7 @@ func newProxy(target string) http.Handler {
 		panic(err)
 	}
 	proxy := httputil.NewSingleHostReverseProxy(u)
+	proxy.Transport = &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 15 * time.Second, IdleConnTimeout: 90 * time.Second, MaxResponseHeaderBytes: 65536}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		var limit *http.MaxBytesError
 		if errors.As(err, &limit) {
@@ -98,7 +104,7 @@ func newRouter(cfg *config.Config, proxies map[string]http.Handler) http.Handler
 	mux.Handle("PUT /api/v1/templates/{id}", write("storage"))
 	mux.Handle("DELETE /api/v1/templates/{id}", write("storage"))
 	mux.Handle("GET /api/v1/execution/capabilities", read("provisioner"))
- mux.Handle("POST /api/v1/jobs", read("provisioner"))
+	mux.Handle("POST /api/v1/jobs", read("provisioner"))
 	mux.Handle("GET /api/v1/jobs", read("provisioner"))
 	mux.Handle("GET /api/v1/jobs/{id}", read("provisioner"))
 	mux.Handle("GET /api/v1/jobs/{id}/events", read("provisioner"))
@@ -118,17 +124,62 @@ func main() {
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	proxies := map[string]http.Handler{
-		"auth":        newProxy("http://helmsman-auth:8081"),
-		"storage":     newProxy("http://helmsman-storage:8080"),
-		"topology":    newProxy("http://helmsman-topology:8082"),
-		"provisioner": newProxy("http://helmsman-provisioner:8083"),
-		"executor":    newProxy("http://helmsman-executor:8084"),
-		"catalog":     newProxy("http://helmsman-catalog:8085"),
+		"auth":        newProxy(upstream("AUTH_URL", "http://helmsman-auth:8081")),
+		"storage":     newProxy(upstream("STORAGE_URL", "http://helmsman-storage:8080")),
+		"topology":    newProxy(upstream("TOPOLOGY_URL", "http://helmsman-topology:8082")),
+		"provisioner": newProxy(upstream("PROVISIONER_URL", "http://helmsman-provisioner:8083")),
+		"executor":    newProxy(upstream("EXECUTOR_URL", "http://helmsman-executor:8084")),
+		"catalog":     newProxy(upstream("CATALOG_URL", "http://helmsman-catalog:8085")),
 	}
-	log.Info("Gateway starting", "address", ":8000")
-	if err := httpx.NewServer(":8000", middleware.Stack(cfg, log, newRouter(cfg, proxies))).ListenAndServe(); err != nil {
+	addr := cfg.Address(8000)
+	lifecycle := httpx.NewLifecycle(nil)
+	lifecycle.Check = func(ctx context.Context) error {
+		results := make(chan error, 6)
+		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		for _, entry := range []struct{ key, fallback string }{
+			{"AUTH_URL", "http://helmsman-auth:8081"}, {"STORAGE_URL", "http://helmsman-storage:8080"}, {"TOPOLOGY_URL", "http://helmsman-topology:8082"},
+			{"PROVISIONER_URL", "http://helmsman-provisioner:8083"}, {"EXECUTOR_URL", "http://helmsman-executor:8084"}, {"CATALOG_URL", "http://helmsman-catalog:8085"},
+		} {
+			go func(key, fallback string) {
+				req, e := http.NewRequestWithContext(ctx, "GET", upstream(key, fallback)+"/ready", nil)
+				if e == nil {
+					var response *http.Response
+					response, e = client.Do(req)
+					if e == nil {
+						response.Body.Close()
+						if response.StatusCode != 200 {
+							e = errors.New("upstream not ready")
+						}
+					}
+				}
+				results <- e
+			}(entry.key, entry.fallback)
+		}
+		for range 6 {
+			select {
+			case e := <-results:
+				if e != nil {
+					return e
+				}
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+	log.Info("Gateway starting", "address", addr)
+	if err := httpx.Serve(ctx, httpx.NewServer(addr, lifecycle.Handler(middleware.Stack(cfg, log, newRouter(cfg, proxies)))), lifecycle); err != nil {
 		log.Error("Gateway failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+func upstream(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }
