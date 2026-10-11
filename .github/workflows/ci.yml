@@ -131,3 +131,18 @@ jobs:
           sudo install linux-amd64/helm /usr/local/bin/helm
       - name: Validate default and enabled Kubernetes configurations
         run: node scripts/check-deployments.mjs
+
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deployments/terraform/proxmox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: {terraform_version: "1.16.5"}
+      - run: terraform init -backend=false -lockfile=readonly
+      - run: terraform fmt -check -recursive
+      - run: terraform validate
+      - run: terraform test

@@ -129,3 +129,5 @@ Generate artifacts формирует серверный пакет подгот
 
 - [Контейнеры, секреты, readiness и обновления](docs/operations.md)
 - [Kubernetes и Helm](docs/kubernetes.md)
+
+- [Локальные VM в Proxmox через Terraform](docs/proxmox.md)
