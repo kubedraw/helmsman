@@ -1,0 +1,179 @@
+{{- if and .Values.execution.enabled (or (not .Values.execution.inventorySecret) (not .Values.execution.hostCidrs)) }}
+{{- fail "execution requires inventorySecret and hostCidrs" }}
+{{- end }}
+{{- if and .Values.oidc.enabled (not (hasPrefix "https://" .Values.oidc.frontendUrl)) }}
+{{- fail "OIDC requires an external HTTPS frontendUrl" }}
+{{- end }}
+{{- if and .Values.oidc.enabled (or (not .Values.oidc.cidrs) (not (hasPrefix "https://" .Values.oidc.issuer))) }}
+{{- fail "OIDC requires HTTPS issuer and explicit cidrs" }}
+{{- end }}
+{{- $ports := dict "auth" 8081 "storage" 8080 "topology" 8082 "provisioner" 8083 "executor" 8084 "catalog" 8085 "api-gateway" 8000 "frontend" 3000 }}
+{{- range $service,$port := $ports }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "hm.name" $ }}-{{ $service }}
+  labels:
+    {{- include "hm.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $service }}
+spec:
+  replicas: {{ $.Values.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+      app.kubernetes.io/component: {{ $service }}
+  strategy:
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: helmsman
+        app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+        app.kubernetes.io/component: {{ $service }}
+    spec:
+      serviceAccountName: {{ include "hm.name" $ }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      {{- with $.Values.images.pullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $service }}
+          image: {{ printf "%s-%s:%s" $.Values.images.repository $service $.Values.images.tag | quote }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports: [{name: http, containerPort: {{ $port }}}]
+          env:
+            {{- if eq $service "frontend" }}
+            - name: HELMSMAN_API_URL
+              value: http://{{ include "hm.name" $ }}-api-gateway:8000
+            {{- else }}
+            {{- include "hm.env" $ | nindent 12 }}
+            - name: PORT
+              value: {{ $port | quote }}
+            - name: APP_NAME
+              value: helmsman-{{ $service }}
+            {{- if or (eq $service "provisioner") (eq $service "executor") }}
+            - name: EXECUTION_ENABLED
+              value: {{ $.Values.execution.enabled | quote }}
+            {{- if $.Values.execution.enabled }}
+            - name: EXECUTION_INVENTORY_FILE
+              value: /run/helmsman/inventory/inventory.json
+            {{- end }}
+            {{- end }}
+            {{- if eq $service "api-gateway" }}
+            {{- range $target,$targetPort := $ports }}
+            {{- if and (ne $target "frontend") (ne $target "api-gateway") }}
+            - name: {{ upper $target }}_URL
+              value: http://{{ include "hm.name" $ }}-{{ $target }}:{{ $targetPort }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- if and (eq $service "auth") $.Values.oidc.enabled }}
+            - name: OIDC_ISSUER
+              value: {{ $.Values.oidc.issuer | quote }}
+            - name: OIDC_CLIENT_ID
+              value: {{ $.Values.oidc.clientId | quote }}
+            - name: OIDC_FRONTEND_URL
+              value: {{ trimSuffix "/" $.Values.oidc.frontendUrl | quote }}
+            - name: OIDC_CALLBACK_URL
+              value: {{ printf "%s/api/v1/auth/oidc/callback" (trimSuffix "/" $.Values.oidc.frontendUrl) | quote }}
+            {{- if $.Values.oidc.clientSecretKey }}
+            - name: OIDC_CLIENT_SECRET_FILE
+              value: /run/helmsman/app/{{ $.Values.oidc.clientSecretKey }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          startupProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- if eq $service "frontend" }}
+            {{- toYaml $.Values.frontendResources | nindent 12 }}
+            {{- else }}
+            {{- toYaml $.Values.resources | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if eq $service "frontend" }}
+            - {name: cache, mountPath: /app/.next/cache}
+            {{- else }}
+            - {name: app-secret, mountPath: /run/helmsman/app, readOnly: true}
+            {{- if and $.Values.execution.enabled (or (eq $service "executor") (eq $service "provisioner")) }}
+            - {name: inventory, mountPath: /run/helmsman/inventory, readOnly: true}
+            {{- end }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+        {{- if eq $service "frontend" }}
+        - name: cache
+          emptyDir: {sizeLimit: 128Mi}
+        {{- else }}
+        - name: app-secret
+          secret:
+            secretName: {{ $.Values.existingSecret }}
+            defaultMode: 288
+            items:
+              - {key: jwt_secret, path: jwt_secret}
+              {{- if or (has $service (list "auth" "storage" "provisioner")) (and (eq $service "executor") $.Values.execution.enabled) }}
+              - {key: db_password, path: db_password}
+              - {key: {{ $.Values.database.caKey }}, path: {{ $.Values.database.caKey }}}
+              {{- end }}
+              {{- if and (eq $service "auth") $.Values.oidc.enabled $.Values.oidc.clientSecretKey }}
+              - {key: {{ $.Values.oidc.clientSecretKey }}, path: {{ $.Values.oidc.clientSecretKey }}}
+              {{- end }}
+        {{- if and $.Values.execution.enabled (or (eq $service "executor") (eq $service "provisioner")) }}
+        - name: inventory
+          secret:
+            secretName: {{ $.Values.execution.inventorySecret }}
+            defaultMode: 288
+        {{- end }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "hm.name" $ }}-{{ $service }}
+  labels:
+    {{- include "hm.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $service }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+    app.kubernetes.io/component: {{ $service }}
+  ports: [{name: http, port: {{ $port }}, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "hm.name" $ }}-{{ $service }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+      app.kubernetes.io/component: {{ $service }}
+{{- end }}

@@ -109,3 +109,25 @@ jobs:
         run: node scripts/check-containers.mjs
       - name: Build nonroot image
         run: docker build -f "${{ matrix.dockerfile }}" -t helmsman-ci:test .
+
+
+  deployments:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "24"}
+      - uses: pnpm/action-setup@v4
+        with: {version: 11.20.0}
+      - name: Install YAML parser from locked frontend dependencies
+        run: pnpm --dir frontend install --frozen-lockfile
+      - name: Install verified Helm
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 https://get.helm.sh/helm-v3.22.0-linux-amd64.tar.gz -o helm.tar.gz
+          curl --fail --location --retry 3 https://get.helm.sh/helm-v3.22.0-linux-amd64.tar.gz.sha256sum -o helm.sha256
+          sha256sum --check helm.sha256
+          tar -xzf helm.tar.gz linux-amd64/helm
+          sudo install linux-amd64/helm /usr/local/bin/helm
+      - name: Validate default and enabled Kubernetes configurations
+        run: node scripts/check-deployments.mjs
