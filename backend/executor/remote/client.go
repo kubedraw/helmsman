@@ -1,0 +1,295 @@
+package remote
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"embed"
+	"errors"
+	"fmt"
+	"github.com/google/uuid"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
+	"io"
+	"net"
+	"os"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+//go:embed control/*.sh
+var controls embed.FS
+
+type Client struct {
+	Host     Host
+	signer   ssh.Signer
+	callback ssh.HostKeyCallback
+}
+type File struct {
+	Path    string
+	Content []byte
+	Mode    int64
+}
+type Outcome struct {
+	Started, Stopped bool
+	ExitCode         *int
+	Cause            string
+}
+
+var safePath = regexp.MustCompile(`^[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*$`)
+
+func itoa(n int) string { return strconv.Itoa(n) }
+func ValidPath(name string) bool {
+	return len(name) <= 300 && safePath.MatchString(name) && path.Clean(name) == name && !strings.HasPrefix(name, "/") && name != "." && name != ".." && !strings.HasPrefix(name, "../")
+}
+func NewClient(host Host, trust string) (*Client, error) {
+	key, e := os.ReadFile(host.KeyFile)
+	if e != nil || len(key) > 64<<10 {
+		return nil, errors.New("cannot read private SSH key")
+	}
+	var signer ssh.Signer
+	if host.KeyPassphraseFile != "" {
+		phrase, e := os.ReadFile(host.KeyPassphraseFile)
+		if e != nil {
+			return nil, errors.New("cannot read SSH passphrase")
+		}
+		signer, e = ssh.ParsePrivateKeyWithPassphrase(key, bytes.TrimSpace(phrase))
+		if e != nil {
+			return nil, errors.New("invalid encrypted SSH key")
+		}
+	} else {
+		signer, e = ssh.ParsePrivateKey(key)
+		if e != nil {
+			return nil, errors.New("invalid SSH key")
+		}
+	}
+	verify, e := knownhosts.New(trust)
+	if e != nil {
+		return nil, errors.New("invalid trusted SSH host keys")
+	}
+	callback := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		if e := verify(hostname, remote, key); e != nil {
+			return errors.New("SSH host key is not trusted")
+		}
+		fingerprintKey := key
+		if certificate, ok := key.(*ssh.Certificate); ok {
+			fingerprintKey = certificate.Key
+		}
+		if ssh.FingerprintSHA256(fingerprintKey) != host.HostKeySHA256 {
+			return errors.New("SSH host fingerprint mismatch")
+		}
+		return nil
+	}
+	return &Client{Host: host, signer: signer, callback: callback}, nil
+}
+func (c *Client) connect(ctx context.Context) (*ssh.Client, error) {
+	address := net.JoinHostPort(c.Host.Address, itoa(c.Host.Port))
+	transport, e := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", address)
+	if e != nil {
+		return nil, errors.New("SSH connection failed")
+	}
+	stop := context.AfterFunc(ctx, func() { transport.Close() })
+	deadline := time.Now().Add(10 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	transport.SetDeadline(deadline)
+	connection, channels, requests, e := ssh.NewClientConn(transport, address, &ssh.ClientConfig{User: c.Host.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(c.signer)}, HostKeyCallback: c.callback})
+	stop()
+	if e != nil {
+		transport.Close()
+		return nil, errors.New("SSH handshake failed")
+	}
+	transport.SetDeadline(time.Time{})
+	return ssh.NewClient(connection, channels, requests), nil
+}
+func jobPath(id string) (string, error) {
+	parsed, e := uuid.Parse(id)
+	if e != nil || parsed == uuid.Nil {
+		return "", errors.New("invalid job ID")
+	}
+	return "/var/lib/helmsman/jobs/" + parsed.String(), nil
+}
+func quote(s string) string      { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
+func stepKey(step string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(step))) }
+
+type limitedBuffer struct {
+	bytes.Buffer
+	limit int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > b.limit {
+		return 0, ErrOutputLimit
+	}
+	return b.Buffer.Write(p)
+}
+func (c *Client) small(ctx context.Context, command string, input io.Reader, limit int) ([]byte, error) {
+	connection, e := c.connect(ctx)
+	if e != nil {
+		return nil, e
+	}
+	defer connection.Close()
+	stop := context.AfterFunc(ctx, func() { connection.Close() })
+	defer stop()
+	session, e := connection.NewSession()
+	if e != nil {
+		return nil, errors.New("SSH session failed")
+	}
+	defer session.Close()
+	output := &limitedBuffer{limit: limit}
+	session.Stdout = output
+	session.Stderr = io.Discard
+	session.Stdin = input
+	if e = session.Run(command); e != nil {
+		return nil, errors.New("SSH administrative operation failed")
+	}
+	return output.Bytes(), nil
+}
+func (c *Client) Upload(ctx context.Context, id string, files []File) error {
+	root, e := jobPath(id)
+	if e != nil {
+		return e
+	}
+	var buffer bytes.Buffer
+	archive := tar.NewWriter(&buffer)
+	total := 0
+	seen := map[string]bool{}
+	for _, file := range files {
+		if !ValidPath(file.Path) || seen[file.Path] || (file.Mode != 0600 && file.Mode != 0644 && file.Mode != 0700) {
+			return errors.New("unsafe upload artifact")
+		}
+		seen[file.Path] = true
+		total += len(file.Content)
+		if total > 32<<20 {
+			return errors.New("upload quota exceeded")
+		}
+		if e = archive.WriteHeader(&tar.Header{Name: file.Path, Mode: file.Mode, Size: int64(len(file.Content)), Typeflag: tar.TypeReg}); e != nil {
+			return e
+		}
+		if _, e = archive.Write(file.Content); e != nil {
+			return e
+		}
+	}
+	if e = archive.Close(); e != nil {
+		return e
+	}
+	command := "sudo -n /bin/bash -c " + quote("set -euo pipefail; umask 077; install -d -m 0700 -- "+quote(root)+" "+quote(root+"/bundle")+"; tar --extract --file=- --directory="+quote(root+"/bundle")+" --no-same-owner --same-permissions")
+	_, e = c.small(ctx, command, bytes.NewReader(buffer.Bytes()), 1024)
+	return e
+}
+func (c *Client) ReadSecret(ctx context.Context, id, name string) ([]byte, error) {
+	root, e := jobPath(id)
+	if e != nil {
+		return nil, e
+	}
+	if !ValidPath(name) || (!strings.HasPrefix(name, "secrets/") && name != "state/join.env") {
+		return nil, errors.New("unsafe secret path")
+	}
+	command := "sudo -n /bin/bash -c " + quote("set -euo pipefail; file="+quote(root+"/bundle/"+name)+"; test -f \"$file\" && test ! -L \"$file\"; test \"$(stat -c '%a' \"$file\")\" = 600; cat -- \"$file\"")
+	return c.small(ctx, command, nil, 64<<10)
+}
+func (c *Client) CleanupSecrets(ctx context.Context, id string) error {
+	root, e := jobPath(id)
+	if e != nil {
+		return e
+	}
+	command := "sudo -n /bin/bash -c " + quote("set -euo pipefail; test \"$(realpath -- "+quote(root+"/bundle")+")\" = "+quote(root+"/bundle")+"; rm -rf -- "+quote(root+"/bundle/secrets")+" "+quote(root+"/bundle/state"))
+	_, e = c.small(ctx, command, nil, 1024)
+	return e
+}
+func (c *Client) Stop(ctx context.Context, id, step string) bool {
+	if _, e := jobPath(id); e != nil {
+		return false
+	}
+	script, e := controls.ReadFile("control/stop.sh")
+	if e != nil {
+		return false
+	}
+	output, e := c.small(ctx, "sudo -n /bin/bash -s -- "+quote(id)+" "+quote(stepKey(step)), bytes.NewReader(script), 1024)
+	return e == nil && strings.TrimSpace(string(output)) == "STOPPED"
+}
+func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []string, emit func(string) error) (Outcome, error) {
+	if _, e := jobPath(id); e != nil {
+		return Outcome{Stopped: true}, e
+	}
+	if !ValidPath(artifact) || !strings.HasSuffix(artifact, ".sh") || step == "" {
+		return Outcome{Stopped: true}, errors.New("unsafe task script")
+	}
+	if emit == nil {
+		emit = func(string) error { return nil }
+	}
+	connection, e := c.connect(ctx)
+	if e != nil {
+		return Outcome{Stopped: true, Cause: "connection_failed"}, e
+	}
+	defer connection.Close()
+	session, e := connection.NewSession()
+	if e != nil {
+		return Outcome{Stopped: true, Cause: "connection_failed"}, errors.New("SSH session failed")
+	}
+	defer session.Close()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stdout := NewRedactor(secrets, func(line string) error { return emit("stdout: " + line) }, cancel)
+	stderr := NewRedactor(secrets, func(line string) error { return emit("stderr: " + line) }, cancel)
+	session.Stdout = stdout
+	session.Stderr = stderr
+	script, _ := controls.ReadFile("control/run.sh")
+	session.Stdin = bytes.NewReader(script)
+	done := make(chan error, 1)
+	// Conservatively assume a command may have started once the request is sent.
+	go func() {
+		done <- session.Run("sudo -n /bin/bash -s -- " + quote(id) + " " + quote(stepKey(step)) + " " + quote(artifact))
+	}()
+	outcome := Outcome{Started: true}
+	var commandErr error
+	select {
+	case commandErr = <-done:
+		outErr, errErr := stdout.Flush(), stderr.Flush()
+		if outErr != nil || errErr != nil {
+			commandErr = errors.Join(commandErr, outErr, errErr)
+			outcome.Cause = "log_sink_failed"
+		} else if commandErr == nil {
+			zero := 0
+			outcome.ExitCode = &zero
+			outcome.Stopped = true
+			outcome.Cause = "exited"
+			return outcome, nil
+		} else {
+			var exit *ssh.ExitError
+			if errors.As(commandErr, &exit) {
+				code := exit.ExitStatus()
+				outcome.ExitCode = &code
+				outcome.Stopped = true
+				outcome.Cause = "exited"
+				return outcome, errors.New("remote script returned a nonzero exit status")
+			}
+		}
+	case <-runCtx.Done():
+		commandErr = runCtx.Err()
+		outcome.Cause = "cancelled"
+	}
+	stopping, stop := context.WithTimeout(context.Background(), 20*time.Second)
+	outcome.Stopped = c.Stop(stopping, id, step)
+	stop()
+	connection.Close()
+	if outcome.Cause == "" {
+		outcome.Cause = "connection_lost"
+	}
+	if !outcome.Stopped {
+		outcome.Cause = "termination_unconfirmed"
+		return outcome, errors.New("remote termination could not be confirmed")
+	}
+	if ctx.Err() != nil {
+		return outcome, ctx.Err()
+	}
+	if errors.Is(commandErr, ErrOutputLimit) {
+		return outcome, ErrOutputLimit
+	}
+	return outcome, errors.New("remote task interrupted; process group stopped")
+}
