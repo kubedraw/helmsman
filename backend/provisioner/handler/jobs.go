@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
-	"github.com/kubedraw/helmsman/backend/provisioner/generator"
+	"github.com/kubedraw/helmsman/backend/shared/generator"
 	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/jobs"
