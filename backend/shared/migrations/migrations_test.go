@@ -10,7 +10,7 @@ func TestMigrationFilesAndChecksums(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(migrations) != 6 {
+	if len(migrations) != 7 {
 		t.Fatalf("migration count=%d", len(migrations))
 	}
 	lf := fstest.MapFS{"sql/000001_test.sql": {Data: []byte("SELECT 1;\n")}}

@@ -71,6 +71,9 @@ func newRouter(cfg *config.Config, proxies map[string]http.Handler) http.Handler
 	}
 	mux.Handle("POST /api/v1/auth/register", boundedProxy(cfg, proxies["auth"]))
 	mux.Handle("POST /api/v1/auth/login", boundedProxy(cfg, proxies["auth"]))
+	for _, path := range []string{"/api/v1/auth/providers", "/api/v1/auth/oidc/login", "/api/v1/auth/oidc/callback"} {
+		mux.Handle("GET "+path, boundedProxy(cfg, proxies["auth"]))
+	}
 	mux.Handle("GET /api/v1/projects", read("storage"))
 	mux.Handle("GET /api/v1/projects/{id}", read("storage"))
 	mux.Handle("POST /api/v1/projects", read("storage"))

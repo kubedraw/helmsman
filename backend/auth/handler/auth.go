@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/auth/repository"
+	"github.com/kubedraw/helmsman/backend/auth/sso"
 	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/auth"
 	"github.com/kubedraw/helmsman/backend/shared/config"
@@ -19,6 +20,7 @@ import (
 )
 
 type AuthHandler struct {
+	SSO  *sso.Handler
 	repo repository.UserRepository
 	cfg  *config.Config
 }

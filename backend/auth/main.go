@@ -9,12 +9,14 @@ import (
 
 	"github.com/kubedraw/helmsman/backend/auth/handler"
 	"github.com/kubedraw/helmsman/backend/auth/repository"
+	"github.com/kubedraw/helmsman/backend/auth/sso"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
 	"github.com/kubedraw/helmsman/backend/shared/teams"
+	"time"
 
 	_ "github.com/lib/pq"
 )
@@ -59,6 +61,13 @@ func main() {
 
 	userRepo := repository.NewUserRepository(db)
 	authHandler := handler.NewAuthHandler(userRepo, cfg)
+	discoveryCtx, discoveryCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	authHandler.SSO, err = sso.New(discoveryCtx, db, cfg)
+	discoveryCancel()
+	if err != nil {
+		log.Error("OIDC configuration failed", "error", err)
+		os.Exit(1)
+	}
 
 	mux := authHandler.Routes(&teams.Store{DB: db})
 

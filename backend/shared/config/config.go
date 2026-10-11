@@ -102,6 +102,8 @@ func (c *Config) ValidateDatabase() error {
 	return nil
 }
 
+func ReadSecret(key string) (string, error) { return readSecret(key) }
+
 func readSecret(key string) (string, error) {
 	value, path := os.Getenv(key), os.Getenv(key+"_FILE")
 	if value != "" && path != "" {

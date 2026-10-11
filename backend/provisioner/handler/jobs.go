@@ -125,7 +125,14 @@ func (h *JobHandler) Events(w http.ResponseWriter, r *http.Request) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	// A reconnect revalidates credentials; one connection lives at most a minute.
-	deadline := time.NewTimer(time.Minute)
+	lifetime := time.Minute
+	if expiry := middleware.TokenExpiry(r.Context()); !expiry.IsZero() && time.Until(expiry) < lifetime {
+		lifetime = time.Until(expiry)
+	}
+	if lifetime <= 0 {
+		return
+	}
+	deadline := time.NewTimer(lifetime)
 	defer deadline.Stop()
 	for {
 		items, err := h.Store.Events(r.Context(), id, user, after)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/kubedraw/helmsman/backend/shared/auth"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
@@ -13,6 +14,7 @@ type contextKey string
 
 const UserIDKey contextKey = "user_id"
 const roleKey contextKey = "role"
+const expiryKey contextKey = "expiry"
 
 func AuthMiddleware(secret, issuer, audience string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -29,8 +31,11 @@ func AuthMiddleware(secret, issuer, audience string) func(http.Handler) http.Han
 				httpx.WriteError(w, http.StatusUnauthorized, "invalid or expired token")
 				return
 			}
-			ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
+			deadlineCtx, cancel := context.WithDeadline(r.Context(), claims.ExpiresAt.Time)
+			defer cancel()
+			ctx := context.WithValue(deadlineCtx, UserIDKey, claims.UserID)
 			ctx = context.WithValue(ctx, roleKey, claims.Role)
+			ctx = context.WithValue(ctx, expiryKey, claims.ExpiresAt.Time)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -61,3 +66,5 @@ func GetUserID(ctx context.Context) (string, bool) {
 }
 
 func GetRole(ctx context.Context) string { role, _ := ctx.Value(roleKey).(string); return role }
+
+func TokenExpiry(ctx context.Context) time.Time { v, _ := ctx.Value(expiryKey).(time.Time); return v }

@@ -1,12 +1,13 @@
 "use client"
 
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { Hexagon, Loader2, Lock, Mail, ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAuth } from "@/components/auth-provider"
 import { cn } from "@/lib/utils"
+import { API_BASE, requestJSON } from "@/lib/http"
 
 type Mode = "login" | "register"
 
@@ -18,6 +19,14 @@ export function AuthScreen() {
   const [confirm, setConfirm] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [oidc, setOidc] = useState(false)
+  useEffect(() => {
+    let active = true
+    requestJSON<{ oidc: boolean }>("/api/v1/auth/providers").then((value) => {
+      if (active) setOidc(value.oidc === true)
+    }).catch(() => { if (active) setOidc(false) })
+    return () => { active = false }
+  }, [])
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -105,6 +114,8 @@ export function AuthScreen() {
             </ModeTab>
           </div>
 
+          {oidc && <Button type="button" variant="outline" className="mb-4 w-full"
+            onClick={() => window.location.assign(API_BASE + "/auth/oidc/login")}>Войти через SSO</Button>}
           <form onSubmit={onSubmit} className="flex flex-col gap-4">
             <Field
               id="email"

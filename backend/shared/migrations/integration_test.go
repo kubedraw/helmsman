@@ -71,7 +71,7 @@ func TestPostgresFreshDatabaseConcurrentStartupAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 6 {
+	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 7 {
 		t.Fatalf("count=%d err=%v", count, err)
 	}
 	if _, err := db.Exec("INSERT INTO users (email,password) VALUES ('fresh@example.com','test-hash')"); err != nil {

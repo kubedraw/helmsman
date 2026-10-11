@@ -190,6 +190,11 @@ type ArtifactKind string
 // ArtifactMode defines model for Artifact.Mode.
 type ArtifactMode string
 
+// AuthProviders defines model for AuthProviders.
+type AuthProviders struct {
+	Oidc bool `json:"oidc"`
+}
+
 // CNI defines model for CNI.
 type CNI struct {
 	Description string   `json:"description"`
