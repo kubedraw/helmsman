@@ -243,6 +243,14 @@ type ComponentVersion struct {
 	Version          string   `json:"version"`
 }
 
+// CreateJobRequest defines model for CreateJobRequest.
+type CreateJobRequest struct {
+	GraphRevision  int64  `json:"graph_revision"`
+	Mode           string `json:"mode"`
+	ProjectID      string `json:"project_id"`
+	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
+}
+
 // CreateProjectRequest defines model for CreateProjectRequest.
 type CreateProjectRequest struct {
 	Description string         `json:"description,omitempty"`
@@ -349,6 +357,37 @@ type HelmChart struct {
 	Versions    []string `json:"versions"`
 }
 
+// Job defines model for Job.
+type Job struct {
+	CancelRequested bool           `json:"cancel_requested"`
+	CompletedAt     *time.Time     `json:"completed_at,omitempty"`
+	CreatedAt       time.Time      `json:"created_at"`
+	Error           string         `json:"error"`
+	GraphRevision   int64          `json:"graph_revision"`
+	ID              string         `json:"id"`
+	Mode            string         `json:"mode"`
+	ProjectID       string         `json:"project_id"`
+	ResultCode      string         `json:"result_code"`
+	StartedAt       *time.Time     `json:"started_at,omitempty"`
+	Status          string         `json:"status"`
+	Topology        StoredTopology `json:"topology"`
+	TopologyHash    string         `json:"topology_hash"`
+	UserID          string         `json:"user_id"`
+}
+
+// JobEvent defines model for JobEvent.
+type JobEvent struct {
+	CreatedAt time.Time `json:"created_at"`
+	Kind      string    `json:"kind"`
+	Message   string    `json:"message"`
+	Sequence  int64     `json:"sequence"`
+	Status    string    `json:"status"`
+	StepID    string    `json:"step_id"`
+}
+
+// JobList defines model for JobList.
+type JobList = []Job
+
 // KubernetesVersion defines model for KubernetesVersion.
 type KubernetesVersion struct {
 	Stable  bool   `json:"stable"`
@@ -395,6 +434,7 @@ type Project struct {
 	Description string         `json:"description"`
 	ID          string         `json:"id"`
 	Name        string         `json:"name"`
+	Revision    int64          `json:"revision,omitempty"`
 	Status      string         `json:"status"`
 	Topology    StoredTopology `json:"topology"`
 	UpdatedAt   time.Time      `json:"updated_at"`
@@ -515,6 +555,9 @@ type RegisterJSONRequestBody = RegisterRequest
 
 // GenerateArtifactsJSONRequestBody defines body for GenerateArtifacts for application/json ContentType.
 type GenerateArtifactsJSONRequestBody = GenerateRequest
+
+// CreateJobJSONRequestBody defines body for CreateJob for application/json ContentType.
+type CreateJobJSONRequestBody = CreateJobRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectRequest

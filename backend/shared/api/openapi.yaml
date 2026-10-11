@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.4.0
+  version: 1.5.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
     missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
@@ -322,6 +322,90 @@ paths:
                 type: string
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/jobs:
+    get:
+      operationId: listJobs
+      x-roles: [viewer, editor, admin]
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createJob
+      x-roles: [editor, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateJobRequest"
+      responses:
+        "202":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/jobs/{id}:
+    get:
+      operationId: getJob
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/jobs/{id}/cancel:
+    post:
+      operationId: cancelJob
+      x-roles: [editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/jobs/{id}/events:
+    get:
+      operationId: streamJobEvents
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            text/event-stream:
+              schema: {type: string}
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     bearerAuth:
@@ -612,6 +696,7 @@ components:
       type: object
       additionalProperties: false
       properties:
+        revision: {type: integer, format: int64, minimum: 1, x-go-type-skip-optional-pointer: true}
         id:
           type: string
           format: uuid
@@ -1154,3 +1239,46 @@ components:
       nullable: true
       x-go-type: json.RawMessage
       x-go-type-skip-optional-pointer: true
+
+    CreateJobRequest:
+      type: object
+      additionalProperties: false
+      required: [project_id, graph_revision, mode]
+      properties:
+        project_id: {type: string, format: uuid, x-go-type: string, x-go-name: ProjectID}
+        graph_revision: {type: integer, format: int64, minimum: 1}
+        mode: {type: string, pattern: '^(simulation|execution)$'}
+        timeout_seconds: {type: integer, minimum: 10, maximum: 7200}
+    JobList:
+      type: array
+      items: {$ref: "#/components/schemas/Job"}
+    Job:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, user_id, mode, status, graph_revision, topology, topology_hash, created_at, cancel_requested, error, result_code]
+      properties:
+        id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
+        project_id: {type: string, format: uuid, x-go-type: string, x-go-name: ProjectID}
+        user_id: {type: string, format: uuid, x-go-type: string, x-go-name: UserID}
+        mode: {type: string}
+        status: {type: string}
+        graph_revision: {type: integer, format: int64}
+        topology: {$ref: "#/components/schemas/StoredTopology"}
+        topology_hash: {type: string}
+        created_at: {type: string, format: date-time}
+        started_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
+        cancel_requested: {type: boolean}
+        error: {type: string}
+        result_code: {type: string}
+    JobEvent:
+      type: object
+      additionalProperties: false
+      required: [sequence, kind, message, step_id, status, created_at]
+      properties:
+        sequence: {type: integer, format: int64}
+        kind: {type: string}
+        message: {type: string}
+        step_id: {type: string, x-go-name: StepID}
+        status: {type: string}
+        created_at: {type: string, format: date-time}
