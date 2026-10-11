@@ -406,6 +406,78 @@ paths:
               schema: {type: string}
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/jobs/{id}/result:
+    get:
+      operationId: getJobResult
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobResult"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/jobs/{id}/artifacts:
+    get:
+      operationId: listJobArtifacts
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunArtifactList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/jobs/{id}/logs:
+    get:
+      operationId: downloadJobLogs
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/artifacts/{id}/download:
+    get:
+      operationId: downloadArtifact
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     bearerAuth:
@@ -1282,3 +1354,27 @@ components:
         step_id: {type: string, x-go-name: StepID}
         status: {type: string}
         created_at: {type: string, format: date-time}
+
+    JobResult:
+      type: object
+      additionalProperties: false
+      required: [analysis, bundle]
+      properties:
+        analysis: {$ref: "#/components/schemas/AnalyzeResponse"}
+        bundle: {$ref: "#/components/schemas/GenerateResponse"}
+    RunArtifactList:
+      type: array
+      items: {$ref: "#/components/schemas/RunArtifact"}
+    RunArtifact:
+      type: object
+      additionalProperties: false
+      required: [id, job_id, path, kind, mode, node_id, sha256, size]
+      properties:
+        id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
+        job_id: {type: string, format: uuid, x-go-type: string, x-go-name: JobID}
+        path: {type: string}
+        kind: {type: string}
+        mode: {type: string}
+        node_id: {type: string, x-go-name: NodeID}
+        sha256: {type: string}
+        size: {type: integer, format: int64}

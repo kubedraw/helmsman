@@ -165,6 +165,9 @@ func (h *JobHandler) Events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func Simulate(ctx context.Context, c *jobs.Claimed, emit func(string, string, string, string) error) (string, error) {
+	return simulateWithResult(ctx, c, emit, nil)
+}
+func simulateWithResult(ctx context.Context, c *jobs.Claimed, emit func(string, string, string, string) error, save func(jobs.Result) error) (string, error) {
 	var graph api.Topology
 	if err := json.Unmarshal(c.Job.Topology, &graph); err != nil {
 		return "invalid_graph", err
@@ -192,6 +195,11 @@ func Simulate(ctx context.Context, c *jobs.Claimed, emit func(string, string, st
 			}
 		}
 		return "invalid_settings", errors.New("invalid settings")
+	}
+	if save != nil {
+		if err := save(jobs.Result{Analysis: result, Bundle: bundle}); err != nil {
+			return "artifact_storage_failed", err
+		}
 	}
 	done := map[string]bool{}
 	files := map[string]bool{}
