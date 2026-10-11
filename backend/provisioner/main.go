@@ -54,7 +54,7 @@ func main() {
 	}
 	store := &jobs.Store{DB: db}
 	workerDone := make(chan struct{})
-	go func() { defer close(workerDone); store.Run(ctx, "simulation", handler.SimulationProcessor(store)) }()
+	go func() { defer close(workerDone); store.Run(ctx, "planning", handler.PlanningProcessor(store)) }()
 	mux := newRouter(cfg, store)
 
 	httpHandler := middleware.Stack(cfg, log, mux)
@@ -94,6 +94,7 @@ func newRouter(cfg *config.Config, stores ...*jobs.Store) http.Handler {
 		mux.Handle("GET /api/v1/jobs/{id}/events", protect(http.HandlerFunc(h.Events)))
 		mux.Handle("GET /api/v1/jobs/{id}/result", protect(http.HandlerFunc(h.Result)))
 		mux.Handle("GET /api/v1/jobs/{id}/artifacts", protect(http.HandlerFunc(h.Artifacts)))
+		mux.Handle("GET /api/v1/jobs/{id}/tasks", protect(http.HandlerFunc(h.Tasks)))
 		mux.Handle("GET /api/v1/jobs/{id}/logs", protect(http.HandlerFunc(h.Logs)))
 		mux.Handle("GET /api/v1/artifacts/{id}/download", protect(http.HandlerFunc(h.Download)))
 		mux.Handle("POST /api/v1/jobs/{id}/cancel", protect(http.HandlerFunc(h.Cancel)))

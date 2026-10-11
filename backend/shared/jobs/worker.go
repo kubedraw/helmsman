@@ -62,6 +62,9 @@ func (s *Store) runClaim(parent context.Context, c *Claimed, process Processor) 
 	cause := ctx.Err()
 	cancel()
 	wg.Wait()
+	if errors.Is(err, ErrHandedOff) {
+		return
+	}
 	status, message := "succeeded", ""
 	if err != nil {
 		status = "failed"
@@ -81,6 +84,16 @@ func (s *Store) runClaim(parent context.Context, c *Claimed, process Processor) 
 		status = "interrupted"
 		code = "shutdown"
 		message = "Worker shut down; verify hosts before retrying"
+	}
+	if errors.Is(err, ErrCancelled) && parent.Err() == nil {
+		status = "cancelled"
+		if cause == context.DeadlineExceeded {
+			status = "failed"
+			code = "timeout_terminated"
+		}
+	}
+	if errors.Is(err, ErrInterrupted) {
+		status = "interrupted"
 	}
 	if errors.Is(err, ErrLeaseLost) {
 		return

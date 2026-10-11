@@ -408,10 +408,12 @@ type Job struct {
 	CancelRequested bool           `json:"cancel_requested"`
 	CompletedAt     *time.Time     `json:"completed_at,omitempty"`
 	CreatedAt       time.Time      `json:"created_at"`
+	DeadlineAt      *time.Time     `json:"deadline_at,omitempty"`
 	Error           string         `json:"error"`
 	GraphRevision   int64          `json:"graph_revision"`
 	ID              string         `json:"id"`
 	Mode            string         `json:"mode"`
+	Phase           string         `json:"phase"`
 	ProjectID       string         `json:"project_id"`
 	ResultCode      string         `json:"result_code"`
 	StartedAt       *time.Time     `json:"started_at,omitempty"`
@@ -439,6 +441,27 @@ type JobList = []Job
 type JobResult struct {
 	Analysis AnalyzeResponse  `json:"analysis"`
 	Bundle   GenerateResponse `json:"bundle"`
+}
+
+// JobTask defines model for JobTask.
+type JobTask struct {
+	ArtifactPath string     `json:"artifact_path"`
+	CompletedAt  *time.Time `json:"completed_at,omitempty"`
+	ExitCode     *int       `json:"exit_code,omitempty"`
+	Host         string     `json:"host"`
+	ID           string     `json:"id"`
+	Message      string     `json:"message"`
+	NodeID       string     `json:"node_id"`
+	Scope        string     `json:"scope"`
+	Stage        string     `json:"stage"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+	Status       string     `json:"status"`
+	StepID       string     `json:"step_id"`
+}
+
+// JobTaskList defines model for JobTaskList.
+type JobTaskList struct {
+	Items []JobTask `json:"items"`
 }
 
 // KubernetesVersion defines model for KubernetesVersion.

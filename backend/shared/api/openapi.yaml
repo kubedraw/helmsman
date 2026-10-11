@@ -723,6 +723,24 @@ paths:
           description: Successful response
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/jobs/{id}/tasks:
+    get:
+      operationId: listJobTasks
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid, x-go-type: string}
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobTaskList"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   securitySchemes:
     bearerAuth:
@@ -1576,8 +1594,10 @@ components:
     Job:
       type: object
       additionalProperties: false
-      required: [id, project_id, user_id, mode, status, graph_revision, topology, topology_hash, created_at, cancel_requested, error, result_code]
+      required: [id, project_id, user_id, mode, phase, status, graph_revision, topology, topology_hash, created_at, cancel_requested, error, result_code]
       properties:
+        phase: { type: string, x-go-type: string, enum: [plan, execute] }
+        deadline_at: { type: string, format: date-time }
         team_id: {type: string, format: uuid, x-go-type: string, x-go-name: TeamID}
         id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
         project_id: {type: string, format: uuid, x-go-type: string, x-go-name: ProjectID}
@@ -1742,3 +1762,30 @@ components:
       additionalProperties: false
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/APITokenMetadata" } }
+
+    JobTask:
+      type: object
+      required: [id, step_id, node_id, host, stage, scope, artifact_path, status, message]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid, x-go-type: string, x-go-name: ID }
+        step_id: { type: string, x-go-name: StepID }
+        node_id: { type: string, x-go-name: NodeID }
+        host: { type: string }
+        stage: { type: string }
+        scope: { type: string }
+        artifact_path: { type: string }
+        status:
+          type: string
+          x-go-type: string
+          enum: [pending, running, succeeded, failed, cancelled, skipped, interrupted]
+        message: { type: string }
+        started_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
+        exit_code: { type: integer }
+    JobTaskList:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/JobTask" } }
