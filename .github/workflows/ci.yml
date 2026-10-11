@@ -34,7 +34,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.27.2'
           cache-dependency-path: backend/**/go.sum
       - name: Check generated Go API types
         run: |
