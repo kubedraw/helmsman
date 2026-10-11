@@ -388,6 +388,12 @@ type JobEvent struct {
 // JobList defines model for JobList.
 type JobList = []Job
 
+// JobResult defines model for JobResult.
+type JobResult struct {
+	Analysis AnalyzeResponse  `json:"analysis"`
+	Bundle   GenerateResponse `json:"bundle"`
+}
+
 // KubernetesVersion defines model for KubernetesVersion.
 type KubernetesVersion struct {
 	Stable  bool   `json:"stable"`
@@ -459,6 +465,21 @@ type RegisterResponse struct {
 
 // Role defines model for Role.
 type Role string
+
+// RunArtifact defines model for RunArtifact.
+type RunArtifact struct {
+	ID     string `json:"id"`
+	JobID  string `json:"job_id"`
+	Kind   string `json:"kind"`
+	Mode   string `json:"mode"`
+	NodeID string `json:"node_id"`
+	Path   string `json:"path"`
+	Sha256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
+
+// RunArtifactList defines model for RunArtifactList.
+type RunArtifactList = []RunArtifact
 
 // SettingSchema defines model for SettingSchema.
 type SettingSchema struct {

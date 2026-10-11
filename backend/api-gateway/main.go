@@ -85,6 +85,10 @@ func newRouter(cfg *config.Config, proxies map[string]http.Handler) http.Handler
 	mux.Handle("GET /api/v1/jobs", read("provisioner"))
 	mux.Handle("GET /api/v1/jobs/{id}", read("provisioner"))
 	mux.Handle("GET /api/v1/jobs/{id}/events", read("provisioner"))
+	mux.Handle("GET /api/v1/jobs/{id}/result", read("provisioner"))
+	mux.Handle("GET /api/v1/jobs/{id}/artifacts", read("provisioner"))
+	mux.Handle("GET /api/v1/jobs/{id}/logs", read("provisioner"))
+	mux.Handle("GET /api/v1/artifacts/{id}/download", read("provisioner"))
 	mux.Handle("POST /api/v1/jobs/{id}/cancel", write("provisioner"))
 	return mux
 }
