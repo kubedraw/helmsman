@@ -19,6 +19,21 @@ const (
 	Success ApplyResponseStatus = "success"
 )
 
+// Defines values for ArtifactKind.
+const (
+	Config        ArtifactKind = "config"
+	Documentation ArtifactKind = "documentation"
+	Manifest      ArtifactKind = "manifest"
+	Script        ArtifactKind = "script"
+)
+
+// Defines values for ArtifactMode.
+const (
+	N0600 ArtifactMode = "0600"
+	N0644 ArtifactMode = "0644"
+	N0700 ArtifactMode = "0700"
+)
+
 // Defines values for CatalogComponentCategory.
 const (
 	CatalogComponentCategoryCompute    CatalogComponentCategory = "compute"
@@ -42,6 +57,18 @@ const (
 	Unauthorized        ErrorCode = "unauthorized"
 	UpstreamUnavailable ErrorCode = "upstream_unavailable"
 	ValidationFailed    ErrorCode = "validation_failed"
+)
+
+// Defines values for GenerateResponseBundleVersion.
+const (
+	N1 GenerateResponseBundleVersion = "1"
+)
+
+// Defines values for GenerationStepScope.
+const (
+	Cluster  GenerationStepScope = "cluster"
+	Host     GenerationStepScope = "host"
+	Operator GenerationStepScope = "operator"
 )
 
 // Defines values for HAReportMode.
@@ -147,6 +174,22 @@ type ApplyResponse struct {
 // ApplyResponseStatus defines model for ApplyResponse.Status.
 type ApplyResponseStatus string
 
+// Artifact defines model for Artifact.
+type Artifact struct {
+	Content string       `json:"content"`
+	Kind    ArtifactKind `json:"kind"`
+	Mode    ArtifactMode `json:"mode"`
+	NodeID  string       `json:"node_id"`
+	Path    string       `json:"path"`
+	Sha256  string       `json:"sha256"`
+}
+
+// ArtifactKind defines model for Artifact.Kind.
+type ArtifactKind string
+
+// ArtifactMode defines model for Artifact.Mode.
+type ArtifactMode string
+
 // CNI defines model for CNI.
 type CNI struct {
 	Description string   `json:"description"`
@@ -240,10 +283,40 @@ type GenerateRequest struct {
 
 // GenerateResponse defines model for GenerateResponse.
 type GenerateResponse struct {
-	JoinScript      string `json:"join_script"`
-	KubeadmConfig   string `json:"kubeadm_config"`
-	ProvisionScript string `json:"provision_script"`
+	Artifacts       []Artifact                    `json:"artifacts"`
+	BundleVersion   GenerateResponseBundleVersion `json:"bundle_version"`
+	CatalogRevision string                        `json:"catalog_revision"`
+
+	// JoinScript Compatibility alias of join.sh in the bundle.
+	JoinScript string `json:"join_script"`
+
+	// KubeadmConfig Compatibility alias of the bootstrap host kubeadm artifact.
+	KubeadmConfig string `json:"kubeadm_config"`
+
+	// ProvisionScript Compatibility alias of provision.sh in the bundle.
+	ProvisionScript string           `json:"provision_script"`
+	Steps           []GenerationStep `json:"steps"`
+	TopologyHash    string           `json:"topology_hash"`
+	Warnings        []FieldError     `json:"warnings"`
 }
+
+// GenerateResponseBundleVersion defines model for GenerateResponse.BundleVersion.
+type GenerateResponseBundleVersion string
+
+// GenerationStep defines model for GenerationStep.
+type GenerationStep struct {
+	ArtifactPath string              `json:"artifact_path"`
+	DependsOn    []string            `json:"depends_on"`
+	Host         string              `json:"host"`
+	Id           string              `json:"id"`
+	NodeID       string              `json:"node_id"`
+	Scope        GenerationStepScope `json:"scope"`
+	Stage        int                 `json:"stage"`
+	Title        string              `json:"title"`
+}
+
+// GenerationStepScope defines model for GenerationStep.Scope.
+type GenerationStepScope string
 
 // HAReport Static checks of the declared core topology, not a live availability test.
 type HAReport struct {

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.3.0
+  version: 1.4.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
     missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
@@ -241,7 +241,7 @@ paths:
   /api/v1/generate:
     post:
       operationId: generateArtifacts
-      summary: Generate kubeadm configuration and shell scripts
+      summary: Generate a deterministic host and cluster installation bundle
       x-roles:
         - editor
         - admin
@@ -793,20 +793,88 @@ components:
           description: Optional version, with or without v; otherwise node properties are used.
       required:
         - topology
+    Artifact:
+      type: object
+      additionalProperties: false
+      properties:
+        path:
+          type: string
+          minLength: 1
+        content:
+          type: string
+        mode:
+          type: string
+          enum: ["0600", "0644", "0700"]
+        kind:
+          type: string
+          enum: [script, config, manifest, documentation]
+        node_id:
+          type: string
+          x-go-name: NodeID
+        sha256:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+      required: [path, content, mode, kind, node_id, sha256]
+    GenerationStep:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        node_id:
+          type: string
+          x-go-name: NodeID
+        host:
+          type: string
+        stage:
+          type: integer
+          minimum: 0
+        title:
+          type: string
+        artifact_path:
+          type: string
+        depends_on:
+          type: array
+          items:
+            type: string
+        scope:
+          type: string
+          enum: [host, cluster, operator]
+      required: [id, node_id, host, stage, title, artifact_path, depends_on, scope]
     GenerateResponse:
       type: object
       additionalProperties: false
       properties:
+        bundle_version:
+          type: string
+          enum: ["1"]
+        topology_hash:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+        catalog_revision:
+          type: string
+        artifacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Artifact"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/GenerationStep"
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
         kubeadm_config:
           type: string
+          description: Compatibility alias of the bootstrap host kubeadm artifact.
         provision_script:
           type: string
+          description: Compatibility alias of provision.sh in the bundle.
         join_script:
           type: string
-      required:
-        - kubeadm_config
-        - provision_script
-        - join_script
+          description: Compatibility alias of join.sh in the bundle.
+      required: [bundle_version, topology_hash, catalog_revision, artifacts, steps, warnings, kubeadm_config, provision_script, join_script]
     ApplyRequest:
       type: object
       additionalProperties: false

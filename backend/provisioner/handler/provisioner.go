@@ -6,7 +6,6 @@ import (
 
 	"github.com/kubedraw/helmsman/backend/provisioner/generator"
 	"github.com/kubedraw/helmsman/backend/shared/api"
-	"github.com/kubedraw/helmsman/backend/shared/errors"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	analysis "github.com/kubedraw/helmsman/backend/shared/topology"
 )
@@ -46,18 +45,14 @@ func (h *ProvisionerHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ordered := analysis.Ordered(&effective, result)
-	kubeadmConfig, err := generator.GenerateKubeadmConfig(&ordered, req.KubernetesVersion)
-	if err != nil {
-		httpx.WriteAppError(w, errors.NewBadRequest(err.Error()))
+	response, issues, err := generator.Generate(effective, result)
+	if len(issues) > 0 {
+		httpx.WriteErrorCode(w, http.StatusBadRequest, api.ValidationFailed, "installation settings are invalid", issues...)
 		return
 	}
-
-	resp := GenerateResponse{
-		KubeadmConfig:   kubeadmConfig,
-		ProvisionScript: generator.GenerateProvisionScript(),
-		JoinScript:      generator.GenerateJoinScript(),
+	if err != nil {
+		httpx.WriteErrorCode(w, http.StatusInternalServerError, api.InternalError, "artifact generation failed")
+		return
 	}
-
-	httpx.WriteJSON(w, http.StatusOK, resp)
+	httpx.WriteJSON(w, http.StatusOK, response)
 }

@@ -16,6 +16,7 @@ export function buildNode(spec: ComponentSpec, position: { x: number; y: number 
 export function createHATemplate(byKind: CatalogByKind, nextId: () => string = () => crypto.randomUUID()) {
   const lb = buildNode(byKind["load-balancer"], { x: 40, y: 280 }, nextId())
   lb.data.config.replicas = 2
+  lb.data.config.memberIps = "10.0.0.6,10.0.0.7"
   lb.data.config.failureDomains = "zone-a,zone-b"
   const controlPlanes = ["zone-a", "zone-b", "zone-c"].map((domain, index) => {
     const node = buildNode(byKind["control-plane"], { x: 340, y: 80 + index * 200 }, nextId())

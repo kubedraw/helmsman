@@ -46,6 +46,11 @@ func (a *analyzer) plan() {
 		switch node.Type {
 		case "ingress", "storage", "registry", "dns", "monitoring":
 			depend(index, bootstrap)
+			if node.Type == "registry" || node.Type == "monitoring" {
+				for _, storage := range a.byKind["storage"] {
+					depend(index, storage)
+				}
+			}
 			for _, worker := range workers {
 				depend(index, worker)
 			}

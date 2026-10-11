@@ -29,6 +29,8 @@ import { CatalogProvider, useCatalog } from "@/components/catalog-provider"
 import { clusterVersions, reconcileConfig, validateCatalog } from "@/lib/catalog-settings"
 import { TopologyAnalysisPanel } from "@/components/topology-analysis-panel"
 import { TopologyAnalysis } from "@/lib/topology-analysis"
+import { verifyGeneratedBundle } from "@/lib/artifacts"
+import { ApiError } from "@/lib/http"
 import { buildNode, edgeStyle, createHATemplate } from "@/lib/topology-template"
 import { DialogBox } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
@@ -81,6 +83,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
   const analysisState = useSyncExternalStore(analyzer.subscribe, analyzer.getSnapshot, analyzer.getSnapshot)
   const [generated, setGenerated] = useState<{ key: string; artifacts: GenerateResponse } | null>(null)
   const [generationKey, setGenerationKey] = useState("")
+  const [generationErrors, setGenerationErrors] = useState<{ key: string; errors: { field: string; message: string }[] } | null>(null)
   const artifactRequest = useRef<AbortController | null>(null)
   const [pendingChange, setPendingChange] = useState<"clear" | "template" | "logout" | null>(null)
   const canEdit = workspace.canWrite && !running && projectState.operation === null
@@ -129,8 +132,8 @@ function DesignerInner({ user }: { user: AuthUser }) {
   const analysisPending = !analysis && !analysisError
   const catalogErrors = useMemo(() => validateCatalog(catalog, topology), [catalog, topology])
   const clusters = useMemo(() => clusterVersions(catalog, topology), [catalog, topology])
-  const fieldErrors = useMemo(() => [...new Map([...catalogErrors, ...(analysis?.errors ?? [])]
-    .map((error) => [error.field + "|" + error.message, error])).values()], [catalogErrors, analysis])
+  const fieldErrors = useMemo(() => [...new Map([...catalogErrors, ...(analysis?.errors ?? []), ...(generationErrors?.key === graphKey ? generationErrors.errors : [])]
+    .map((error) => [error.field + "|" + error.message, error])).values()], [catalogErrors, analysis, generationErrors, graphKey])
   const issues = useMemo(() => [
     ...fieldErrors.map((error) => ({ level: "error" as const, message: error.message })),
     ...(analysis?.warnings ?? []).map((warning) => ({ level: "warning" as const, message: warning.message })),
@@ -209,6 +212,8 @@ function DesignerInner({ user }: { user: AuthUser }) {
     setAnalysisOpen(false)
     setRunning(true)
     setLogs([])
+    setGenerationErrors(null)
+    setGenerated(null)
     setGenerationKey(graphKey)
     const controller = new AbortController()
     artifactRequest.current?.abort()
@@ -223,13 +228,19 @@ function DesignerInner({ user }: { user: AuthUser }) {
     }
     try {
       pushLog("Generating configuration and bootstrap scripts…", "warning")
-      const artifacts = await generateFromTopology(topology, undefined, { signal: controller.signal })
+      const artifacts = await verifyGeneratedBundle(await generateFromTopology(topology, undefined, { signal: controller.signal }), topology)
       if (controller.signal.aborted) return
       setGenerated({ key: graphKey, artifacts })
       pushLog("Plan and artifacts are ready for review.", "success")
+      pushLog("Verified " + artifacts.artifacts.length + " files · revision " + artifacts.topology_hash.slice(0, 12), "muted")
+      for (const warning of artifacts.warnings) pushLog(warning.message, "warning")
       pushLog("Infrastructure execution is not connected.", "muted")
     } catch (failure) {
-      if (!controller.signal.aborted) pushLog(failure instanceof Error ? failure.message : "Generation failed.", "error")
+      if (!controller.signal.aborted) {
+        if (failure instanceof ApiError && failure.details?.length) setGenerationErrors({ key: graphKey, errors: failure.details })
+        const message = failure instanceof Error ? failure.message : "Generation failed."
+        pushLog(message + (failure instanceof ApiError && failure.requestId ? " (Request: " + failure.requestId + ")" : ""), "error")
+      }
     } finally {
       if (!controller.signal.aborted) setRunning(false)
     }

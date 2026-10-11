@@ -11,7 +11,10 @@
         "port": "6443",
         "engine": "haproxy",
         "replicas": "2",
-        "failureDomains": "zone-a,zone-b"
+        "failureDomains": "zone-a,zone-b",
+        "memberIps": "10.0.0.6,10.0.0.7",
+        "vipPrefix": "24",
+        "networkInterface": ""
       }
     },
     {
@@ -70,7 +73,8 @@
         "cpu": "4",
         "memory": "16",
         "role": "general",
-        "failureDomain": "zone-a"
+        "failureDomain": "zone-a",
+        "cri": "containerd"
       }
     },
     {
@@ -84,7 +88,8 @@
         "cpu": "4",
         "memory": "16",
         "role": "general",
-        "failureDomain": "zone-b"
+        "failureDomain": "zone-b",
+        "cri": "containerd"
       }
     },
     {
@@ -98,7 +103,8 @@
         "cpu": "4",
         "memory": "16",
         "role": "general",
-        "failureDomain": "zone-c"
+        "failureDomain": "zone-c",
+        "cri": "containerd"
       }
     },
     {
@@ -122,7 +128,8 @@
         "provider": "traefik",
         "replicas": "2",
         "tls": "manual",
-        "version": "41.7.0"
+        "version": "41.7.0",
+        "tlsDomain": "ingress.local"
       }
     }
   ],

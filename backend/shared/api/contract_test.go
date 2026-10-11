@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -21,7 +22,7 @@ func TestSpecificationAndSerializedDTOsAgree(t *testing.T) {
 		"UpdateProjectRequest": UpdateProjectRequest{},
 		"Topology":             topology,
 		"ValidateResponse":     ValidateResponse{Valid: true, Errors: []FieldError{}},
-		"GenerateResponse":     GenerateResponse{},
+		"GenerateResponse":     GenerateResponse{BundleVersion: "1", TopologyHash: strings.Repeat("0", 64), Artifacts: []Artifact{}, Steps: []GenerationStep{}, Warnings: []FieldError{}},
 		"AnalyzeResponse":      AnalyzeResponse{Errors: []FieldError{{Field: "nodes", Message: "empty graph"}}, Warnings: []FieldError{}, NodeOrder: []string{}, Stages: []AnalysisStage{}, Dependencies: []AnalysisDependency{}, Ha: HAReport{Mode: "stacked"}},
 		"ApplyRequest":         ApplyRequest{Host: "host", User: "operator", Key: "private-key-placeholder", Command: "true"},
 		"ApplyResponse":        ApplyResponse{Status: Success},
