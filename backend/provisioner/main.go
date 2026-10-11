@@ -86,8 +86,9 @@ func newRouter(cfg *config.Config, stores ...*jobs.Store) http.Handler {
 	mux.Handle("POST /api/v1/generate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(provisionerHandler.Generate))))
 
 	if len(stores) > 0 {
-		h := &handler.JobHandler{Store: stores[0]}
+		h := &handler.JobHandler{Store: stores[0], ExecutionEnabled: cfg.ExecutionEnabled}
 		protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
+		mux.Handle("GET /api/v1/execution/capabilities", protect(http.HandlerFunc(h.Capabilities)))
 		mux.Handle("POST /api/v1/jobs", protect(http.HandlerFunc(h.Create)))
 		mux.Handle("GET /api/v1/jobs", protect(http.HandlerFunc(h.List)))
 		mux.Handle("GET /api/v1/jobs/{id}", protect(http.HandlerFunc(h.Get)))

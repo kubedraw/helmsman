@@ -13,25 +13,28 @@ import (
 )
 
 type Config struct {
-	AppName           string
-	AppVersion        string
-	Env               string
-	Port              int
-	DBHost            string
-	DBPort            int
-	DBUser            string
-	DBPassword        string
-	DBName            string
-	RedisHost         string
-	RedisPort         int
-	JWTSecret         string
-	JWTExpiry         time.Duration
-	JWTIssuer         string
-	JWTAudience       string
-	HTTPMaxBodyBytes  int64
-	HTTPRatePerMinute int
-	HTTPRateBurst     int
-	SSHKnownHostsFile string
+	AppName                string
+	AppVersion             string
+	Env                    string
+	Port                   int
+	DBHost                 string
+	DBPort                 int
+	DBUser                 string
+	DBPassword             string
+	DBName                 string
+	RedisHost              string
+	RedisPort              int
+	JWTSecret              string
+	JWTExpiry              time.Duration
+	JWTIssuer              string
+	JWTAudience            string
+	HTTPMaxBodyBytes       int64
+	HTTPRatePerMinute      int
+	HTTPRateBurst          int
+	SSHKnownHostsFile      string
+	ExecutionEnabled       bool
+	ExecutionInventoryFile string
+	AllowLegacyApply       bool
 }
 
 func Load() (*Config, error) {
@@ -84,6 +87,22 @@ func Load() (*Config, error) {
 		if err != nil || cfg.HTTPMaxBodyBytes <= 0 || cfg.HTTPMaxBodyBytes > 16<<20 {
 			return nil, fmt.Errorf("HTTP_MAX_BODY_BYTES must be between 1 and 16777216")
 		}
+	}
+	for key, dst := range map[string]*bool{"EXECUTION_ENABLED": &cfg.ExecutionEnabled, "ALLOW_LEGACY_APPLY": &cfg.AllowLegacyApply} {
+		if raw := os.Getenv(key); raw != "" {
+			value, e := strconv.ParseBool(raw)
+			if e != nil {
+				return nil, fmt.Errorf("%s must be true or false", key)
+			}
+			*dst = value
+		}
+	}
+	cfg.ExecutionInventoryFile = os.Getenv("EXECUTION_INVENTORY_FILE")
+	if cfg.ExecutionEnabled && cfg.ExecutionInventoryFile == "" {
+		return nil, fmt.Errorf("EXECUTION_INVENTORY_FILE is required when execution is enabled")
+	}
+	if cfg.AllowLegacyApply && cfg.Env != "development" {
+		return nil, fmt.Errorf("legacy apply is allowed only in development")
 	}
 	cfg.JWTExpiry = time.Hour
 	if raw := os.Getenv("JWT_EXPIRY"); raw != "" {

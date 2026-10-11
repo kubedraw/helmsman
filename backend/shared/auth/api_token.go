@@ -52,7 +52,9 @@ func RequiredScope(method, path string) string {
 		return "topology:read"
 	case path == "/api/v1/generate":
 		return "generation:write"
-	case path == "/api/v1/apply":
+	case path == "/api/v1/execution/capabilities":
+ return "jobs:read"
+ case path == "/api/v1/apply":
 		return "execution:run"
 	case path == "/api/v1/catalog":
 		return "catalog:read"

@@ -3,6 +3,9 @@ import { getToken, clearToken } from "./auth.ts"
 import { requestJSON, API_BASE, ApiError } from "./http.ts"
 
 export type Job = components["schemas"]["Job"]
+export type JobTask = components["schemas"]["JobTask"]
+export const executionCapabilities = (signal?: AbortSignal) => requestJSON<components["schemas"]["ExecutionCapabilities"]>("/api/v1/execution/capabilities", { ...auth(), signal })
+export const listJobTasks = (id: string, signal?: AbortSignal) => requestJSON<components["schemas"]["JobTaskList"]>("/api/v1/jobs/{id}/tasks", { ...auth(), signal, pathParams: { id } })
 export type JobEvent = components["schemas"]["JobEvent"]
 export type JobResult = components["schemas"]["JobResult"]
 export type RunArtifact = components["schemas"]["RunArtifact"]
@@ -13,8 +16,8 @@ export const getJob = (id: string, signal?: AbortSignal) => requestJSON<Job>("/a
 export const cancelJob = (id: string) => requestJSON<Job>("/api/v1/jobs/{id}/cancel", { ...auth(), method: "POST", pathParams: { id } })
 export const getJobResult = (id: string, signal?: AbortSignal) => requestJSON<JobResult>("/api/v1/jobs/{id}/result", { ...auth(), signal, pathParams: { id } })
 export const listRunArtifacts = (id: string, signal?: AbortSignal) => requestJSON<RunArtifact[]>("/api/v1/jobs/{id}/artifacts", { ...auth(), signal, pathParams: { id } })
-export const createJob = (projectId: string, revision: number, mode = "simulation") =>
-  requestJSON<Job>("/api/v1/jobs", { ...auth(), method: "POST", body: JSON.stringify({ project_id: projectId, graph_revision: revision, mode }) })
+export const createJob = (projectId: string, revision: number, mode: "simulation" | "execution" = "simulation") =>
+  requestJSON<Job>("/api/v1/jobs", { ...auth(), method: "POST", body: JSON.stringify({ project_id: projectId, graph_revision: revision, mode, ...(mode === "execution" ? { timeout_seconds: 7200 } : {}) }) })
 
 async function checkedFetch(url: string, signal?: AbortSignal) {
   const response = await fetch(url, { headers: { Authorization: "Bearer " + getToken() }, signal })
@@ -63,16 +66,25 @@ function wait(signal: AbortSignal) {
 }
 export async function followJob(id: string, signal: AbortSignal, onEvent: (event: JobEvent) => void, onStatus: (job: Job) => void) {
   let after = 0
+  let statusVersion = 0
   for (;;) {
     if (signal.aborted) throw signal.reason
     try {
       const response = await checkedFetch(API_BASE + "/jobs/" + encodeURIComponent(id) + "/events?after=" + after, signal)
-      after = await readJobEvents(response, after, (event) => { onEvent(event); after = event.sequence })
+      after = await readJobEvents(response, after, (event) => {
+        onEvent(event); after = event.sequence
+        if (event.kind === "status" || event.kind === "phase") {
+          const version = ++statusVersion
+          void getJob(id, signal).then((job) => { if (!signal.aborted && version === statusVersion) onStatus(job) }).catch(() => {})
+        }
+      })
+      ++statusVersion
       const job = await getJob(id, signal); onStatus(job)
       if (terminalJob(job.status)) return job
     } catch (error) {
       if (signal.aborted || error instanceof ApiError) throw error
       // A network interruption resumes from the last persisted sequence.
+      ++statusVersion
       const job = await getJob(id, signal); onStatus(job)
       if (terminalJob(job.status)) {
         // Fetch once more to replay terminal events that arrived during the interruption.

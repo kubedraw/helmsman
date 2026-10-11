@@ -13,6 +13,7 @@ async function setup(page, { role = "editor", failFirst = false, diagnostics = (
     localStorage.setItem("helmsman_token", "header." + btoa(JSON.stringify({ user_id: id, sub: id, email: "topology@example.com", role, iat: now - 10, exp: now + 3600 })) + ".signature")
   }, role)
   await page.route("**/api/v1/**", async (route) => {
+    if (new URL(route.request().url()).pathname === "/api/v1/execution/capabilities") return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({enabled:false})})
     const path = new URL(route.request().url()).pathname
     const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })
     if (path === "/api/v1/catalog") return json(200, catalog)
@@ -108,7 +109,7 @@ test("generation displays server artifacts and order without simulating executio
   await page.getByRole("button", { name: "Generate artifacts" }).click()
   const console = page.getByRole("region", { name: "Generated plan and artifacts" })
   await expect(console).toContainText("Plan and artifacts are ready for review.")
-  await expect(console).toContainText("Infrastructure execution is not connected.")
+  await expect(console).toContainText("To install this graph, save it and select Install on configured hosts.")
   await console.getByRole("tab", { name: "Installation order" }).click()
   await expect(console.getByRole("list", { name: "Installation steps" }).getByRole("listitem").first()).toContainText("Prepare Control Plane")
   await console.getByRole("tab", { name: /^Files/ }).click()

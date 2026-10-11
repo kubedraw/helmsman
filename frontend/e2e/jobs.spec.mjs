@@ -5,7 +5,7 @@ const catalog = JSON.parse(readFileSync(new URL("../../backend/shared/catalog/ca
 const userId = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
 const projectId = "3b0abc58-1df2-4f5e-9f11-9a529ef2c023"
 const jobId = "4b0abc58-1df2-4f5e-9f11-9a529ef2c023"
-async function fixture(page, cancel = false) {
+async function fixture(page, cancel = false, execution = false) {
   let job, saved, cancelled = false
   const requests = []
   await page.addInitScript((userId) => {
@@ -16,6 +16,8 @@ async function fixture(page, cancel = false) {
     const req = route.request(), url = new URL(req.url()), path = url.pathname
     requests.push(path)
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })
+    if (path.endsWith("/execution/capabilities")) return json({enabled:execution})
+    if (path.endsWith("/tasks")) return json({items:execution ? [{id:"task-1",step_id:"finalize",node_id:"",host:"10.88.0.10",stage:"9",scope:"cluster",artifact_path:"cluster/finalize.sh",status:"succeeded",exit_code:0,message:"Node readiness verified"}] : []})
     if (path.endsWith("/catalog")) return json(catalog)
     if (path.endsWith("/analyze")) return json(analysisResponse(req.postDataJSON().topology))
     if (path === "/api/v1/projects" && req.method() === "POST") {
@@ -25,8 +27,8 @@ async function fixture(page, cancel = false) {
     if (path === "/api/v1/jobs") {
       if (req.method() === "GET") return json(job ? [job] : [])
       expect(saved).toBeTruthy()
-      expect(req.postDataJSON()).toEqual({ project_id: projectId, graph_revision: 7, mode: "simulation" })
-      job = { id: jobId, project_id: projectId, user_id: userId, mode: "simulation", status: "running", graph_revision: 7, topology: saved.topology, topology_hash: "captured", created_at: new Date().toISOString(), cancel_requested: false, error: "", result_code: "" }
+      expect(req.postDataJSON()).toEqual({ project_id: projectId, graph_revision: 7, mode: execution ? "execution" : "simulation", ...(execution ? {timeout_seconds:7200} : {}) })
+      job = { id: jobId, project_id: projectId, user_id: userId, mode: execution ? "execution" : "simulation", phase:execution ? "execute" : "plan", status: "running", graph_revision: 7, topology: saved.topology, topology_hash: "captured", created_at: new Date().toISOString(), cancel_requested: false, error: "", result_code: "" }
       return json(job, 202)
     }
     if (path.endsWith("/cancel")) { cancelled = true; job = { ...job, status: "cancelled", cancel_requested: true, result_code: "cancelled" }; return json(job) }
@@ -34,8 +36,8 @@ async function fixture(page, cancel = false) {
       if (cancel && !cancelled) {
         return route.fulfill({ status: 200, contentType: "text/event-stream", body: ": heartbeat\n\n" })
       }
-      job = { ...job, status: cancelled ? "cancelled" : "succeeded", result_code: cancelled ? "cancelled" : "plan_verified" }
-      const event = { sequence: 1, kind: "status", message: cancelled ? "Run cancelled" : "Plan verified; hosts were not contacted", step_id: "", status: job.status, created_at: new Date().toISOString() }
+      job = { ...job, status: cancelled ? "cancelled" : "succeeded", result_code: cancelled ? "cancelled" : execution ? "installed" : "plan_verified" }
+      const event = { sequence: 1, kind: "status", message: cancelled ? "Run cancelled" : execution ? "Declared Kubernetes nodes are Ready" : "Plan verified; hosts were not contacted", step_id: "", status: job.status, created_at: new Date().toISOString() }
       return route.fulfill({ status: 200, contentType: "text/event-stream", body: Number(url.searchParams.get("after")) >= 1 ? ": heartbeat\n\n" : "id: 1\nevent: job\ndata: " + JSON.stringify(event) + "\n\n" })
     }
     if (path.endsWith("/artifacts")) return json([])
@@ -53,7 +55,7 @@ test("simulation saves and captures the revision, shows persisted events and dow
   const dialog = page.getByRole("dialog", { name: "Run history" })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByLabel("Run events")).toContainText("Plan verified; hosts were not contacted")
-  await expect(dialog.getByText("simulation · succeeded · plan_verified", { exact: true })).toBeVisible()
+  await expect(dialog.getByText("simulation · plan · succeeded · plan_verified", { exact: true })).toBeVisible()
   await expect(dialog.getByRole("button", { name: "Cancel run" })).toBeDisabled()
   const download = page.waitForEvent("download")
   await dialog.getByRole("button", { name: "Download logs" }).click()
@@ -66,6 +68,22 @@ test("cancellation waits for the server status and never shows success", async (
   const dialog = page.getByRole("dialog", { name: "Run history" })
   await expect(dialog.getByRole("button", { name: "Cancel run" })).toBeEnabled()
   await dialog.getByRole("button", { name: "Cancel run" }).click()
-  await expect(dialog.getByText("simulation · cancelled · cancelled", { exact: true })).toBeVisible()
+  await expect(dialog.getByText("simulation · plan · cancelled · cancelled", { exact: true })).toBeVisible()
   await expect(dialog.getByLabel("Run events")).not.toContainText("Plan verified")
+})
+
+test("installation is disabled when server execution is not configured", async ({page}) => {
+ await fixture(page)
+ await expect(page.getByRole("button",{name:"Install on configured hosts"})).toBeDisabled()
+})
+test("execution requires confirmation, captures the revision and shows confirmed host exit codes", async ({page}) => {
+ await fixture(page,false,true)
+ await page.getByRole("button",{name:"Install on configured hosts"}).click()
+ const confirmation=page.getByRole("dialog",{name:"Install saved graph"})
+ await expect(confirmation).toBeVisible()
+ await confirmation.getByRole("button",{name:"Start installation"}).click()
+ const history=page.getByRole("dialog",{name:"Run history"})
+ await expect(history.getByText("execution · execute · succeeded · installed",{exact:true})).toBeVisible()
+ await expect(history.getByLabel("Host tasks")).toContainText("finalize · succeeded · exit 0")
+ await expect(history.getByLabel("Run events")).toContainText("Declared Kubernetes nodes are Ready")
 })

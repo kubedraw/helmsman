@@ -27,7 +27,7 @@ func TestDirectExecutorAccessAndValidation(t *testing.T) {
 		}
 		return "ok", "", nil
 	}
-	cfg := &config.Config{JWTSecret: testSecret, JWTIssuer: "auth", JWTAudience: "helmsman"}
+	cfg := &config.Config{AllowLegacyApply: true, JWTSecret: testSecret, JWTIssuer: "auth", JWTAudience: "helmsman"}
 	endpoint := h.Routes(cfg)
 	for _, tc := range []struct {
 		role, body string

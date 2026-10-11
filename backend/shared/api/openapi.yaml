@@ -741,6 +741,19 @@ paths:
                 $ref: "#/components/schemas/JobTaskList"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/execution/capabilities:
+    get:
+      operationId: getExecutionCapabilities
+      x-roles: [viewer, editor, admin]
+      responses:
+        '200':
+          description: Execution configuration for this credential
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionCapabilities'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     bearerAuth:
@@ -1789,3 +1802,11 @@ components:
       additionalProperties: false
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/JobTask" } }
+
+    ExecutionCapabilities:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean

@@ -322,6 +322,11 @@ type ErrorResponse struct {
 	RequestID string   `json:"request_id"`
 }
 
+// ExecutionCapabilities defines model for ExecutionCapabilities.
+type ExecutionCapabilities struct {
+	Enabled bool `json:"enabled"`
+}
+
 // FieldError defines model for FieldError.
 type FieldError struct {
 	Field   string `json:"field"`

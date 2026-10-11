@@ -236,7 +236,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
       pushLog("Plan and artifacts are ready for review.", "success")
       pushLog("Verified " + artifacts.artifacts.length + " files · revision " + artifacts.topology_hash.slice(0, 12), "muted")
       for (const warning of artifacts.warnings) pushLog(warning.message, "warning")
-      pushLog("Infrastructure execution is not connected.", "muted")
+      pushLog("To install this graph, save it and select Install on configured hosts.", "muted")
     } catch (failure) {
       if (!controller.signal.aborted) {
         if (failure instanceof ApiError && failure.details?.length) setGenerationErrors({ key: graphKey, errors: failure.details })

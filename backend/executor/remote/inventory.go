@@ -28,8 +28,9 @@ type Host struct {
 	TimeoutSeconds    int      `json:"timeout_seconds,omitempty"`
 }
 type Inventory struct {
-	KnownHostsFile string `json:"known_hosts_file"`
-	Hosts          []Host `json:"hosts"`
+	SecretFiles    map[string]string `json:"secret_files,omitempty"`
+	KnownHostsFile string            `json:"known_hosts_file"`
+	Hosts          []Host            `json:"hosts"`
 	development    bool
 }
 
@@ -54,6 +55,11 @@ func LoadInventory(filename, environment string) (*Inventory, error) {
 	inventory.development = environment == "development"
 	if inventory.KnownHostsFile == "" || len(inventory.Hosts) == 0 || len(inventory.Hosts) > 1000 {
 		return nil, errors.New("inventory requires trusted host keys and hosts")
+	}
+	for name, filename := range inventory.SecretFiles {
+		if (name != "ingress/tls.crt" && name != "ingress/tls.key") || filename == "" {
+			return nil, errors.New("unsupported inventory secret file")
+		}
 	}
 	ids, ips, addresses, keys := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for i := range inventory.Hosts {

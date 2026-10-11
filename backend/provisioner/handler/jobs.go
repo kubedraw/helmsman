@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
-	"github.com/kubedraw/helmsman/backend/shared/generator"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/generator"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/jobs"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
@@ -17,7 +17,10 @@ import (
 	"time"
 )
 
-type JobHandler struct{ Store *jobs.Store }
+type JobHandler struct {
+	Store            *jobs.Store
+	ExecutionEnabled bool
+}
 
 func jobError(w http.ResponseWriter, err error) {
 	switch {
@@ -37,11 +40,18 @@ func (h *JobHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	if req.Mode != "simulation" {
+	if req.Mode != "simulation" && (req.Mode != "execution" || !h.ExecutionEnabled) {
 		httpx.WriteError(w, 400, "execution is not configured")
 		return
 	}
+	if req.Mode == "execution" && !middleware.HasScope(r.Context(), "execution:run") {
+		httpx.WriteError(w, 403, "execution:run scope required")
+		return
+	}
 	seconds := 300
+	if req.Mode == "execution" {
+		seconds = 7200
+	}
 	if req.TimeoutSeconds != nil {
 		seconds = *req.TimeoutSeconds
 	}
@@ -234,4 +244,8 @@ func simulateWithResult(ctx context.Context, c *jobs.Claimed, emit func(string, 
 		return "", err
 	}
 	return "plan_verified", nil
+}
+
+func (h *JobHandler) Capabilities(w http.ResponseWriter, r *http.Request) {
+	httpx.WriteJSON(w, 200, api.ExecutionCapabilities{Enabled: h.ExecutionEnabled && middleware.HasScope(r.Context(), "execution:run")})
 }

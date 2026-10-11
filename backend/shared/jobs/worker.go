@@ -39,6 +39,7 @@ func (s *Store) Run(ctx context.Context, mode string, process Processor) {
 func (s *Store) runClaim(parent context.Context, c *Claimed, process Processor) {
 	ctx, cancel := context.WithTimeout(parent, c.Timeout)
 	defer cancel()
+	heartbeatDone := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -47,13 +48,14 @@ func (s *Store) runClaim(parent context.Context, c *Claimed, process Processor) 
 		defer tick.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-heartbeatDone:
 				return
 			case <-tick.C:
-				requested, err := s.Heartbeat(ctx, c)
+				beatCtx, beatCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				requested, err := s.Heartbeat(beatCtx, c)
+				beatCancel()
 				if err != nil || requested {
 					cancel()
-					return
 				}
 			}
 		}
@@ -61,6 +63,7 @@ func (s *Store) runClaim(parent context.Context, c *Claimed, process Processor) 
 	code, err := process(ctx, c, func(kind, message, step, status string) error { return s.Emit(ctx, c, kind, message, step, status) })
 	cause := ctx.Err()
 	cancel()
+	close(heartbeatDone)
 	wg.Wait()
 	if errors.Is(err, ErrHandedOff) {
 		return

@@ -191,7 +191,7 @@ func (s *Store) Claim(ctx context.Context, mode string) (*Claimed, error) {
 }
 func (s *Store) Heartbeat(ctx context.Context, c *Claimed) (bool, error) {
 	var cancel bool
-	err := s.DB.QueryRowContext(ctx, "UPDATE jobs SET lease_until=now()+interval '30 seconds',cancel_requested=cancel_requested OR (api_token_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM api_tokens t WHERE t.id=jobs.api_token_id AND t.revoked_at IS NULL AND t.expires_at>now())) WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() AND "+permissions.Predicate("jobs", "$3", true)+" RETURNING cancel_requested", c.Job.ID, c.Runner, c.Job.UserID).Scan(&cancel)
+	err := s.DB.QueryRowContext(ctx, "UPDATE jobs SET lease_until=now()+interval '30 seconds',cancel_requested=cancel_requested OR NOT("+permissions.Predicate("jobs", "$3", true)+") OR (api_token_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM api_tokens t WHERE t.id=jobs.api_token_id AND t.revoked_at IS NULL AND t.expires_at>now())) WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() RETURNING cancel_requested", c.Job.ID, c.Runner, c.Job.UserID).Scan(&cancel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrLeaseLost
 	}
