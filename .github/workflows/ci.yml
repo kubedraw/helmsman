@@ -121,13 +121,16 @@ jobs:
         with: {version: 11.20.0}
       - name: Install YAML parser from locked frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
+      - name: Test Helm installer checksum verification
+        run: node --test scripts/helm-install.test.mjs
       - name: Install verified Helm
         shell: bash
         run: |
-          curl --fail --location --retry 3 https://get.helm.sh/helm-v3.22.0-linux-amd64.tar.gz -o helm.tar.gz
-          curl --fail --location --retry 3 https://get.helm.sh/helm-v3.22.0-linux-amd64.tar.gz.sha256sum -o helm.sha256
-          sha256sum --check helm.sha256
-          tar -xzf helm.tar.gz linux-amd64/helm
+          helm_archive=helm-v3.22.0-linux-amd64.tar.gz
+          curl --fail --location --retry 3 "https://get.helm.sh/$helm_archive" -o "$helm_archive"
+          curl --fail --location --retry 3 "https://get.helm.sh/$helm_archive.sha256sum" -o "$helm_archive.sha256sum"
+          sha256sum --check "$helm_archive.sha256sum"
+          tar -xzf "$helm_archive" linux-amd64/helm
           sudo install linux-amd64/helm /usr/local/bin/helm
       - name: Validate default and enabled Kubernetes configurations
         run: node scripts/check-deployments.mjs
