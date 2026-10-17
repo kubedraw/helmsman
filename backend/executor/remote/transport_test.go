@@ -43,32 +43,38 @@ func TestTrustFailureNeverSendsRemoteCommand(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	var sessions atomic.Int32
 	go func() {
 		raw, e := listener.Accept()
 		if e != nil {
 			return
 		}
-		defer raw.Close()
+		defer func() { _ = raw.Close() }()
 		config := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }}
 		config.AddHostKey(serverKey)
 		conn, chans, reqs, e := ssh.NewServerConn(raw, config)
 		if e != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		go ssh.DiscardRequests(reqs)
 		for ch := range chans {
 			sessions.Add(1)
-			ch.Reject(ssh.Prohibited, "test")
+			if err := ch.Reject(ssh.Prohibited, "test"); err != nil {
+				t.Error(err)
+			}
 		}
 	}()
 	folder := t.TempDir()
 	keyFile := filepath.Join(folder, "client")
 	trust := filepath.Join(folder, "known_hosts")
-	os.WriteFile(keyFile, clientKey, 0600)
-	os.WriteFile(trust, []byte(knownhosts.Line([]string{listener.Addr().String()}, wrongKey.PublicKey())+"\n"), 0600)
+	if err := os.WriteFile(keyFile, clientKey, 0600); err != nil {
+		t.Error(err)
+	}
+	if err := os.WriteFile(trust, []byte(knownhosts.Line([]string{listener.Addr().String()}, wrongKey.PublicKey())+"\n"), 0600); err != nil {
+		t.Error(err)
+	}
 	endpoint := listener.Addr().(*net.TCPAddr)
 	client, e := NewClient(Host{Address: "127.0.0.1", Port: endpoint.Port, User: "test", KeyFile: keyFile, HostKeySHA256: ssh.FingerprintSHA256(serverKey.PublicKey())}, trust)
 	if e != nil {
@@ -93,38 +99,46 @@ func TestLostTransportCannotReportConfirmedCancellation(t *testing.T) {
 		if e != nil {
 			return
 		}
-		defer raw.Close()
+		defer func() { _ = raw.Close() }()
 		config := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }}
 		config.AddHostKey(serverKey)
 		conn, chans, reqs, e := ssh.NewServerConn(raw, config)
 		if e != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		go ssh.DiscardRequests(reqs)
 		for ch := range chans {
 			channel, requests, e := ch.Accept()
 			if e != nil {
 				return
 			}
-			defer channel.Close()
+			defer func() { _ = channel.Close() }()
 			for r := range requests {
 				if r.Type == "exec" {
-					r.Reply(true, nil)
-					listener.Close()
-					conn.Close()
+					if err := r.Reply(true, nil); err != nil {
+						t.Error(err)
+					}
+					_ = listener.Close()
+					_ = conn.Close()
 					return
 				}
-				r.Reply(false, nil)
+				if err := r.Reply(false, nil); err != nil {
+					t.Error(err)
+				}
 			}
 		}
 	}()
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	folder := t.TempDir()
 	keyFile := filepath.Join(folder, "client")
 	trust := filepath.Join(folder, "known_hosts")
-	os.WriteFile(keyFile, clientKey, 0600)
-	os.WriteFile(trust, []byte(knownhosts.Line([]string{listener.Addr().String()}, serverKey.PublicKey())+"\n"), 0600)
+	if err := os.WriteFile(keyFile, clientKey, 0600); err != nil {
+		t.Error(err)
+	}
+	if err := os.WriteFile(trust, []byte(knownhosts.Line([]string{listener.Addr().String()}, serverKey.PublicKey())+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	endpoint := listener.Addr().(*net.TCPAddr)
 	client, e := NewClient(Host{Address: "127.0.0.1", Port: endpoint.Port, User: "test", KeyFile: keyFile, HostKeySHA256: ssh.FingerprintSHA256(serverKey.PublicKey())}, trust)
 	if e != nil {

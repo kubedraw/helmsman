@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/permissions"
 )
 
@@ -32,7 +33,7 @@ func (s *Store) SaveResult(ctx context.Context, c *Claimed, result Result) error
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	var id string
 	err = tx.QueryRowContext(ctx, "SELECT id FROM jobs WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() FOR UPDATE", c.Job.ID, c.Runner).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -89,7 +90,7 @@ func (s *Store) Artifacts(ctx context.Context, id, user string) ([]api.RunArtifa
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	items := []api.RunArtifact{}
 	for rows.Next() {
 		var a api.RunArtifact

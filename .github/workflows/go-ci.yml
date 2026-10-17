@@ -1,0 +1,170 @@
+# Adapted from co-visionnage/.github, revision a75c4e38eddc70dedc83667ce75c0ba5289d3791.
+name: Go CI
+on:
+  workflow_call:
+    inputs:
+      golangci-lint-version:
+        type: string
+        default: v2.14.0
+      integration:
+        type: boolean
+        default: true
+      secret-scan:
+        type: boolean
+        default: true
+      block-on-vulnerabilities:
+        type: boolean
+        default: true
+permissions: {contents: read}
+defaults:
+  run: {shell: bash}
+jobs:
+  vet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: "1.27.2"
+          cache-dependency-path: |
+            backend/**/go.sum
+            cli/go.sum
+      - name: Check Go conventions
+        run: cd backend/shared && go run ./cmd/check-conventions ../..
+      - name: Check generated API types
+        run: |
+          cd backend/shared
+          go generate ./api
+          git diff --exit-code -- api/types.gen.go
+      - name: Build every Go module
+        run: |
+          bash scripts/check-backend.sh build
+          cd cli
+          go build ./...
+      - name: Vet every Go module
+        run: |
+          bash scripts/check-backend.sh vet
+          cd cli
+          go vet ./...
+  lint:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        module: [backend/api-gateway, backend/auth, backend/catalog, backend/executor, backend/provisioner, backend/shared, backend/storage, backend/topology, cli]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: "1.27.2"
+          cache-dependency-path: |
+            backend/**/go.sum
+            cli/go.sum
+      - uses: golangci/golangci-lint-action@db9de0fc1a667e1a49d2291a1a042dff081d78f6 # v9
+        with:
+          version: ${{ inputs.golangci-lint-version }}
+          working-directory: ${{ matrix.module }}
+          args: --timeout=5m ./...
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: "1.27.2"
+          cache-dependency-path: |
+            backend/**/go.sum
+            cli/go.sum
+      - name: Install JUnit converter
+        run: go install github.com/jstemmer/go-junit-report/v2@v2.1.0
+      - name: Run unit tests
+        run: bash scripts/test-go.sh unit
+      - name: Save logs and JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: go-unit-results
+          path: tmp/test-reports/unit
+          retention-days: 7
+  integration-tests:
+    if: inputs.integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: helmsman
+          POSTGRES_PASSWORD: integration-test-password
+          POSTGRES_DB: helmsman_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U helmsman -d helmsman_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HELMSMAN_TEST_DATABASE_URL: postgres://helmsman:integration-test-password@localhost:5432/helmsman_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: "1.27.2"
+          cache-dependency-path: |
+            backend/**/go.sum
+            cli/go.sum
+      - run: go install github.com/jstemmer/go-junit-report/v2@v2.1.0
+      - name: Run PostgreSQL tests with race detection
+        run: bash scripts/test-go.sh integration
+      - name: Save logs and JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: go-integration-results
+          path: tmp/test-reports/integration
+          retention-days: 7
+  trivy-filesystem-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Report dependency and configuration vulnerabilities
+        run: |
+          mkdir -p tmp/security
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.75.0 fs \
+            --skip-dirs .git --skip-dirs tmp --skip-dirs frontend/node_modules \
+            --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 0 \
+            --format json /src > tmp/security/trivy-filesystem.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: trivy-filesystem
+          path: tmp/security/trivy-filesystem.json
+          retention-days: 7
+  govulncheck:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ !inputs.block-on-vulnerabilities }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: "1.27.2"
+          cache-dependency-path: |
+            backend/**/go.sum
+            cli/go.sum
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      - name: Check all modules for reachable vulnerabilities
+        run: |
+          for module in backend/* cli; do
+            [[ -f "$module/go.mod" ]] || continue
+            (cd "$module" && govulncheck ./...)
+          done
+  secret-detection:
+    if: inputs.secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {fetch-depth: 0}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: "1.27.2"}
+      - run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Verify narrow test-fixture allowlists
+        run: bash scripts/check-secret-fixtures.sh
+      - name: Scan Git history without publishing PR comments
+        run: gitleaks git --redact --no-banner

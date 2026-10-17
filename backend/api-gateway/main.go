@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"go.uber.org/zap"
 	"io"
 	"net"
@@ -44,7 +45,7 @@ func newProxy(target string) http.Handler {
 func boundedProxy(cfg *config.Config, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			defer r.Body.Close()
+			defer cleanup.Close(r.Body)
 			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cfg.HTTPMaxBodyBytes))
 			if err != nil {
 				var limit *http.MaxBytesError
@@ -149,7 +150,7 @@ func main() {
 					var response *http.Response
 					response, e = client.Do(req)
 					if e == nil {
-						response.Body.Close()
+						cleanup.Close(response.Body)
 						if response.StatusCode != 200 {
 							e = errors.New("upstream not ready")
 						}

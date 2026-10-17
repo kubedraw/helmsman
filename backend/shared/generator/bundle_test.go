@@ -362,7 +362,9 @@ func TestJoinCredentialParserRejectsInjectionCrossClusterAndMissingControlPlaneK
 	response := generateFixture(t, graphFixture(t, "single"))
 	directory := t.TempDir()
 	common := filepath.Join(directory, "common.sh")
-	os.WriteFile(common, []byte(filesOf(response)["lib/common.sh"].Content), 0600)
+	if err := os.WriteFile(common, []byte(filesOf(response)["lib/common.sh"].Content), 0600); err != nil {
+		t.Error(err)
+	}
 	valid := "TOKEN=abcdef.0123456789abcdef\nCA_HASH=sha256:" + strings.Repeat("a", 64) + "\nCERTIFICATE_KEY=" + strings.Repeat("b", 64) + "\nTOPOLOGY_HASH=" + response.TopologyHash + "\n"
 	for _, tc := range []struct {
 		name, content, cp string
@@ -378,7 +380,9 @@ func TestJoinCredentialParserRejectsInjectionCrossClusterAndMissingControlPlaneK
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file := filepath.Join(directory, tc.name+".env")
-			os.WriteFile(file, []byte(tc.content), tc.mode)
+			if err := os.WriteFile(file, []byte(tc.content), tc.mode); err != nil {
+				t.Error(err)
+			}
 			cmd := exec.Command("bash", "-c", "source \"$1\"; read_join_credentials \"$2\" \"$3\"", "--", common, file, tc.cp)
 			output, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {

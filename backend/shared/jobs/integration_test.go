@@ -33,7 +33,7 @@ func testStore(t *testing.T) (*Store, string, string) {
 	if _, err = root.Exec("CREATE SCHEMA " + pq.QuoteIdentifier(schema)); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = root.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); root.Close() })
+	t.Cleanup(func() { _, _ = root.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); _ = root.Close() })
 	q := u.Query()
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
@@ -42,7 +42,7 @@ func testStore(t *testing.T) (*Store, string, string) {
 		t.Fatal(err)
 	}
 	db.SetMaxOpenConns(12)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	if err = migrations.Apply(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}

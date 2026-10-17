@@ -105,7 +105,7 @@ func Stack(cfg *config.Config, log *zap.Logger, mux http.Handler) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	var chain http.Handler = BodyLimitMiddleware(cfg.HTTPMaxBodyBytes)(handler)
+	var chain = BodyLimitMiddleware(cfg.HTTPMaxBodyBytes)(handler)
 	chain = RateLimitMiddleware(cfg.HTTPRatePerMinute, cfg.HTTPRateBurst)(chain)
 	chain = LoggerMiddleware(log)(chain)
 	chain = CORSMiddleware()(chain)

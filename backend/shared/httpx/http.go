@@ -104,7 +104,7 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, dst interface{}) bool {
 			strict.DisallowUnknownFields()
 			if err = strict.Decode(dst); err == nil {
 				model := reflect.TypeOf(dst)
-				if model.Kind() == reflect.Ptr {
+				if model.Kind() == reflect.Pointer {
 					model = model.Elem()
 				}
 				if model.PkgPath() == "github.com/kubedraw/helmsman/backend/shared/api" {

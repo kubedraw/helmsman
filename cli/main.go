@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"go.uber.org/zap"
 	"io"
@@ -35,7 +36,9 @@ func NewClient(base, token string) (*Client, error) {
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("invalid HELMSMAN_API_URL")
 	}
-	if u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
+	loopback := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
+	allowed := u.Scheme == "https" || (u.Scheme == "http" && loopback)
+	if !allowed {
 		return nil, errors.New("HTTPS is required except for a loopback development server")
 	}
 	if token == "" || strings.ContainsAny(token, "\r\n") {
@@ -69,7 +72,7 @@ func (c *Client) request(ctx context.Context, method, path string, body any, cur
 		return nil, e
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close()
+		defer cleanup.Close(resp.Body)
 		var envelope api.ErrorResponse
 		if e = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&envelope); e == nil && envelope.Error.Message != "" {
 			return nil, fmt.Errorf("HTTP %d: %s (request %s)", resp.StatusCode, envelope.Error.Message, envelope.RequestID)
@@ -83,7 +86,7 @@ func (c *Client) JSON(ctx context.Context, method, path string, body, out any) e
 	if e != nil {
 		return e
 	}
-	defer resp.Body.Close()
+	defer cleanup.Close(resp.Body)
 	if resp.StatusCode == 204 {
 		return nil
 	}
@@ -164,7 +167,7 @@ func (c *Client) Watch(ctx context.Context, id string, out io.Writer) error {
 			return e
 		}
 		streamErr := readEvents(resp.Body, &after, func(event api.JobEvent) error { return encoder.Encode(event) })
-		resp.Body.Close()
+		cleanup.Close(resp.Body)
 		if e = c.JSON(ctx, "GET", "/jobs/"+id, nil, &job); e != nil {
 			return e
 		}
@@ -197,7 +200,7 @@ func (c *Client) Download(ctx context.Context, path, destination string, artifac
 	if e != nil {
 		return e
 	}
-	defer resp.Body.Close()
+	defer cleanup.Close(resp.Body)
 	expected := resp.Header.Get("X-Artifact-SHA256")
 	if artifact {
 		b, e := hex.DecodeString(expected)
@@ -215,9 +218,11 @@ func (c *Client) Download(ctx context.Context, path, destination string, artifac
 	}
 	ok := false
 	defer func() {
-		f.Close()
+		cleanup.Close(f)
 		if !ok {
-			os.Remove(absolute)
+			if err := os.Remove(absolute); err != nil && !os.IsNotExist(err) {
+				zap.L().Warn("Incomplete download could not be removed")
+			}
 		}
 	}()
 	hash := sha256.New()

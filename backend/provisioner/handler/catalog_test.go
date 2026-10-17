@@ -66,7 +66,9 @@ func TestGenerationRejectsCatalogErrorsAndValidatesVersionOverrides(t *testing.T
 				t.Fatal(err)
 			}
 			var result api.ErrorResponse
-			json.Unmarshal(response.Body.Bytes(), &result)
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+				t.Error(err)
+			}
 			if result.Error.Code != api.ValidationFailed || len(result.Error.Details) == 0 {
 				t.Fatal("missing catalog field errors")
 			}

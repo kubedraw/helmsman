@@ -46,7 +46,9 @@ func TestCatalogRejectsInvalidReferencesAndDefaults(t *testing.T) {
 		func(c *api.Catalog) { c.CompatibilityRules[0].AllowedValues = []string{"unsupported"} },
 		func(c *api.Catalog) {
 			field := c.Components[1].SettingsSchema.Properties["cpu"]
-			field.Default.FromSettingSchemaDefault1(0)
+			if err := field.Default.FromSettingSchemaDefault1(0); err != nil {
+				t.Error(err)
+			}
 			c.Components[1].SettingsSchema.Properties["cpu"] = field
 		},
 		func(c *api.Catalog) { c.Components[0].Versions[0].Version = "unknown" },
