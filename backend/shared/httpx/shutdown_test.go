@@ -14,7 +14,7 @@ func TestServeWaitsForInflightRequestDuringShutdown(t *testing.T) {
 		t.Fatal(e)
 	}
 	address := listener.Addr().String()
-	listener.Close()
+	_ = listener.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started, release := make(chan struct{}), make(chan struct{})
@@ -28,7 +28,7 @@ func TestServeWaitsForInflightRequestDuringShutdown(t *testing.T) {
 		for i := 0; i < 100; i++ {
 			response, e := client.Get("http://" + address + "/slow")
 			if e == nil {
-				response.Body.Close()
+				_ = response.Body.Close()
 				received <- nil
 				return
 			}

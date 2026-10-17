@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/auth"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"strings"
 	"time"
 )
@@ -40,7 +41,7 @@ func (s *Store) Create(ctx context.Context, user, name string, scopes []string, 
 	if e != nil {
 		return Metadata{}, "", e
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if _, e = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user); e != nil {
 		return Metadata{}, "", e
 	}
@@ -70,7 +71,7 @@ func (s *Store) List(ctx context.Context, user string) ([]Metadata, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	items := []Metadata{}
 	for rows.Next() {
 		var m Metadata

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"go.uber.org/zap"
 	"net/http"
 	"os"
@@ -45,7 +46,7 @@ func main() {
 		log.Error("Open database", zap.Error(err))
 		os.Exit(1)
 	}
-	defer db.Close()
+	defer cleanup.Close(db)
 	httpx.ConfigureDatabase(db)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

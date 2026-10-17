@@ -42,14 +42,20 @@ func TestOIDCCallbackVerificationAndReplay(t *testing.T) {
 	exchanges := 0
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/jwks", "response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"RS256"}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/jwks", "response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"}, "id_token_signing_alg_values_supported": []string{"RS256"}}); err != nil {
+			t.Error(err)
+		}
 	})
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]string{"kty": "RSA", "kid": "test", "alg": "RS256", "use": "sig", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
+		if err := json.NewEncoder(w).Encode(map[string]any{"keys": []any{map[string]string{"kty": "RSA", "kid": "test", "alg": "RS256", "use": "sig", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}}); err != nil {
+			t.Error(err)
+		}
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		exchanges++
-		r.ParseForm()
+		if err := r.ParseForm(); err != nil {
+			t.Error(err)
+		}
 		if hash(r.Form.Get("code_verifier")) != challenge {
 			t.Error("PKCE verifier mismatch")
 			http.Error(w, "PKCE", 400)
@@ -79,7 +85,9 @@ func TestOIDCCallbackVerificationAndReplay(t *testing.T) {
 		token.Header["kid"] = "test"
 		raw, _ := token.SignedString(signKey)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"access_token": "provider-private", "token_type": "Bearer", "expires_in": 300, "id_token": raw})
+		if err := json.NewEncoder(w).Encode(map[string]any{"access_token": "provider-private", "token_type": "Bearer", "expires_in": 300, "id_token": raw}); err != nil {
+			t.Error(err)
+		}
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()

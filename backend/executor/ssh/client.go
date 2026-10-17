@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
+	"github.com/kubedraw/helmsman/backend/shared/netx"
 	"net"
 	"strconv"
 	"sync"
@@ -70,15 +72,15 @@ func (c *Client) Execute(ctx context.Context, command string) (string, string, e
 	if err != nil {
 		return "", "", fmt.Errorf("SSH connection failed: %w", err)
 	}
-	defer transport.Close()
+	defer cleanup.Close(transport)
 	// Closing the transport also interrupts handshake, channel creation and running commands.
-	stop := context.AfterFunc(ctx, func() { transport.Close() })
+	stop := context.AfterFunc(ctx, func() { cleanup.Close(transport) })
 	defer stop()
 	deadline := time.Now().Add(10 * time.Second)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline
 	}
-	if err := transport.SetDeadline(deadline); err != nil {
+	if err := netx.SetDeadline(transport, deadline); err != nil {
 		return "", "", err
 	}
 	cfg := &ssh.ClientConfig{User: c.user, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: c.hostKeyCallback}
@@ -89,9 +91,11 @@ func (c *Client) Execute(ctx context.Context, command string) (string, string, e
 		}
 		return "", "", fmt.Errorf("SSH handshake failed: %w", err)
 	}
-	transport.SetDeadline(time.Time{})
+	if err := netx.SetDeadline(transport, time.Time{}); err != nil {
+		return "", "", err
+	}
 	client := ssh.NewClient(conn, chans, reqs)
-	defer client.Close()
+	defer cleanup.Close(client)
 	session, err := client.NewSession()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -99,8 +103,8 @@ func (c *Client) Execute(ctx context.Context, command string) (string, string, e
 		}
 		return "", "", fmt.Errorf("SSH session failed: %w", err)
 	}
-	defer session.Close()
-	closeConnection := func() { transport.Close() }
+	defer cleanup.Close(session)
+	closeConnection := func() { cleanup.Close(transport) }
 	stdout := &boundedOutput{close: closeConnection}
 	stderr := &boundedOutput{close: closeConnection}
 	session.Stdout, session.Stderr = stdout, stderr

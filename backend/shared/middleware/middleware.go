@@ -14,7 +14,7 @@ func LoggerMiddleware(logger *zap.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
-			requestID := r.Context().Value("request_id")
+			requestID := r.Context().Value(requestIDKey{})
 			if requestID == nil {
 				requestID = uuid.New().String()
 			}
@@ -57,6 +57,8 @@ func CORSMiddleware() func(http.Handler) http.Handler {
 	}
 }
 
+type requestIDKey struct{}
+
 // RequestIDMiddleware добавляет уникальный ID к каждому запросу
 func RequestIDMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -68,7 +70,7 @@ func RequestIDMiddleware() func(http.Handler) http.Handler {
 				requestID = uuid.NewString()
 			}
 			r.Header.Set("X-Request-ID", requestID)
-			ctx := context.WithValue(r.Context(), "request_id", requestID)
+			ctx := context.WithValue(r.Context(), requestIDKey{}, requestID)
 			w.Header().Set("X-Request-ID", requestID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

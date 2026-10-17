@@ -83,13 +83,14 @@ func (b *bundle) addClusterComponent(n api.Node) (string, error) {
 		namespace := "traefik"
 		commands = append(commands, "kubectl create namespace traefik --dry-run=client -o yaml | kubectl apply -f -")
 		tls := property(n, "tls")
-		if tls == "manual" {
+		switch tls {
+		case "manual":
 			commands = append(commands,
 				"[[ -f \"$BUNDLE/secrets/ingress/tls.crt\" && -f \"$BUNDLE/secrets/ingress/tls.key\" ]] || fail \"Supply secrets/ingress/tls.crt and tls.key for manual TLS.\"",
 				"openssl x509 -in \"$BUNDLE/secrets/ingress/tls.crt\" -noout -checkhost "+quote(property(n, "tlsDomain"))+" >/dev/null",
 				"kubectl -n traefik create secret tls helmsman-ingress-tls --cert=\"$BUNDLE/secrets/ingress/tls.crt\" --key=\"$BUNDLE/secrets/ingress/tls.key\" --dry-run=client -o yaml | kubectl apply -f -",
 			)
-		} else if tls == "cert-manager" {
+		case "cert-manager":
 			commands = append(commands,
 				"helm repo add jetstack https://charts.jetstack.io --force-update", "helm repo update jetstack",
 				"helm upgrade --install cert-manager jetstack/cert-manager --version "+quote(certManagerVersion)+" --namespace cert-manager --create-namespace --set crds.enabled=true --wait --timeout 10m --atomic",
@@ -227,14 +228,15 @@ func (b *bundle) monitoringCommands(n api.Node, prefix string) []string {
 	values := map[string]any{}
 	repo, url, chart, version, release := "prometheus-community", "https://prometheus-community.github.io/helm-charts", "kube-prometheus-stack", prometheusVersion, "monitoring"
 	admin := map[string]string{"existingSecret": "helmsman-monitoring-admin", "userKey": "admin-user", "passwordKey": "admin-password"}
-	if stack == "kube-prometheus" {
+	switch stack {
+	case "kube-prometheus":
 		values["grafana"] = map[string]any{"admin": admin}
 		spec := map[string]any{"retention": fmt.Sprintf("%dd", number(n, "retention"))}
 		if b.find("storage") != nil {
 			spec["storageSpec"] = map[string]any{"volumeClaimTemplate": map[string]any{"spec": map[string]any{"storageClassName": "helmsman-longhorn", "accessModes": []string{"ReadWriteOnce"}, "resources": map[string]any{"requests": map[string]string{"storage": "20Gi"}}}}}
 		}
 		values["prometheus"] = map[string]any{"prometheusSpec": spec}
-	} else if stack == "victoria-metrics" {
+	case "victoria-metrics":
 		repo, url, chart, version = "victoriametrics", "https://victoriametrics.github.io/helm-charts", "victoria-metrics-k8s-stack", victoriaMetricsVersion
 		spec := map[string]any{"retentionPeriod": fmt.Sprintf("%dd", number(n, "retention"))}
 		if b.find("storage") != nil {
@@ -242,7 +244,7 @@ func (b *bundle) monitoringCommands(n api.Node, prefix string) []string {
 		}
 		values["vmsingle"] = map[string]any{"spec": spec}
 		values["grafana"] = map[string]any{"admin": admin}
-	} else {
+	default:
 		return b.lokiCommands(n, prefix, commands, admin)
 	}
 	commands = append(commands,

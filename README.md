@@ -131,3 +131,9 @@ Generate artifacts формирует серверный пакет подгот
 - [Kubernetes и Helm](docs/kubernetes.md)
 
 - [Локальные VM в Proxmox через Terraform](docs/proxmox.md)
+
+## Разработка и CI
+
+- [Правила Go: cleanenv и zap](docs/go-conventions.md)
+- [Dependabot и группировка обновлений](docs/dependency-updates.md)
+- [Общие workflows и публикация в GHCR](docs/ci-workflows.md)

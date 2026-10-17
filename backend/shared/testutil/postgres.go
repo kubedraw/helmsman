@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/envconfig"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
 	"github.com/lib/pq"
@@ -41,7 +42,7 @@ func Database(t testing.TB) *sql.DB {
 		if _, err := root.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); err != nil {
 			t.Error(err)
 		}
-		root.Close()
+		cleanup.Close(root)
 	})
 	q := u.Query()
 	q.Set("search_path", schema)
@@ -51,7 +52,7 @@ func Database(t testing.TB) *sql.DB {
 		t.Fatal(err)
 	}
 	db.SetMaxOpenConns(12)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { cleanup.Close(db) })
 	if err = migrations.Apply(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}

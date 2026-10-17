@@ -7,6 +7,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/executor/handler"
 	"github.com/kubedraw/helmsman/backend/executor/remote"
 	"github.com/kubedraw/helmsman/backend/executor/runner"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/jobs"
@@ -65,7 +66,7 @@ func main() {
 			log.Error("Open database")
 			os.Exit(1)
 		}
-		defer db.Close()
+		defer cleanup.Close(db)
 		httpx.ConfigureDatabase(db)
 		database = db
 		if e = migrations.Apply(ctx, db); e != nil {

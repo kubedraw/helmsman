@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url)
 const pkg = JSON.parse(readFileSync(join(frontend, "package.json"), "utf8"))
 const eslint = join(dirname(require.resolve("eslint/package.json")), "bin/eslint.js")
 const next = require.resolve("next/dist/bin/next")
-const workflow = parse(readFileSync(join(repository, ".github/workflows/ci.yml"), "utf8"))
+const workflow = parse(readFileSync(join(repository, ".github/workflows/go-ci.yml"), "utf8"))
 
 function temporaryProject(t) {
   const parent = realpathSync(tmpdir())
@@ -89,7 +89,7 @@ test("Next production build rejects a type error with the project configuration"
   assert.match(output, /not assignable to type 'number'/, output)
 })
 
-for (const check of ["build", "test", "vet"]) {
+for (const check of ["build", "vet"]) {
   test("Go CI " + check + " stops on the first failing module", (t) => {
     const directory = temporaryProject(t)
     mkdirSync(join(directory, "scripts"))
@@ -109,7 +109,9 @@ for (const check of ["build", "test", "vet"]) {
       "fi",
       "",
     ].join("\n"), { mode: 0o755 })
-    const step = workflow.jobs.test.steps.find((candidate) => candidate.run?.includes("bash scripts/check-backend.sh " + check))
+    mkdirSync(join(directory, "cli"))
+    writeFileSync(join(directory, "cli/go.mod"), "module example.test/cli\n")
+    const step = workflow.jobs.vet.steps.find((candidate) => candidate.run?.includes("bash scripts/check-backend.sh " + check))
     assert.ok(step, "CI must invoke the backend " + check + " helper")
     const command = 'export PATH="$PWD/bin:$PATH"\nexport CHECK_LOG="$PWD/check.log"\n' + step.run
     const run = (fail) => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", command], {
@@ -125,6 +127,17 @@ for (const check of ["build", "test", "vet"]) {
     writeFileSync(join(directory, "check.log"), "")
     const passed = run("none")
     assert.equal(passed.status, 0, passed.stdout + passed.stderr)
-    assert.deepEqual(readFileSync(join(directory, "check.log"), "utf8").trim().split("\n"), [check + " a-good", check + " b-broken", check + " c-good"])
+    assert.deepEqual(readFileSync(join(directory, "check.log"), "utf8").trim().split("\n"), [check + " a-good", check + " b-broken", check + " c-good", check + " cli"])
   })
 }
+
+test("Go CI tests preserve failures after JUnit generation", () => {
+  const childEnvironment = { ...process.env }
+  delete childEnvironment.NODE_TEST_CONTEXT
+  const result = spawnSync(process.execPath, ["--test", join(repository, "scripts/test-go.test.mjs")], {
+    cwd: repository, env: childEnvironment, encoding: "utf8", timeout: 15_000,
+  })
+  assert.equal(result.error, undefined, String(result.error))
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /tests 5|1\.\.5/)
+})

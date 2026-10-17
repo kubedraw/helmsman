@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"io"
 	"net"
 	"os"
@@ -42,7 +43,7 @@ func LoadInventory(filename, environment string) (*Inventory, error) {
 	if e != nil {
 		return nil, errors.New("cannot read execution inventory")
 	}
-	defer f.Close()
+	defer cleanup.Close(f)
 	var inventory Inventory
 	decoder := json.NewDecoder(io.LimitReader(f, 1<<20))
 	decoder.DisallowUnknownFields()

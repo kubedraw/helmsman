@@ -54,7 +54,9 @@ func TestExecutionRequiresConfigurationCurrentProjectPermissionAndCLIScope(t *te
 		if e != nil {
 			t.Error(e)
 		}
-		json.NewEncoder(w).Encode(map[string]string{"proof": proof})
+		if err := json.NewEncoder(w).Encode(map[string]string{"proof": proof}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer resolver.Close()
 	t.Setenv("AUTH_INTERNAL_URL", resolver.URL)

@@ -55,7 +55,9 @@ func TestDownloadsVerifyHashAndPreserveExistingFiles(t *testing.T) {
 			sum = strings.Repeat("0", 64)
 		}
 		w.Header().Set("X-Artifact-SHA256", sum)
-		fmt.Fprint(w, content)
+		if _, err := fmt.Fprint(w, content); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer server.Close()
 	c, e := NewClient(server.URL, "secret")
@@ -95,11 +97,17 @@ func TestRunUsesCanonicalRevisionAndWatchReportsFailed(t *testing.T) {
 			if req.GraphRevision != 7 || req.ProjectID != id || req.Mode != "simulation" {
 				t.Error("incorrect DTO", req)
 			}
-			json.NewEncoder(w).Encode(map[string]string{"id": id})
+			if err := json.NewEncoder(w).Encode(map[string]string{"id": id}); err != nil {
+				t.Error(err)
+			}
 		case "GET /jobs/" + id:
-			json.NewEncoder(w).Encode(api.Job{ID: id, Status: "failed", ResultCode: "timeout"})
+			if err := json.NewEncoder(w).Encode(api.Job{ID: id, Status: "failed", ResultCode: "timeout"}); err != nil {
+				t.Error(err)
+			}
 		case "GET /jobs/" + id + "/events":
-			fmt.Fprint(w, "id: 1\ndata: {\"sequence\":1,\"kind\":\"status\",\"message\":\"failed\",\"status\":\"failed\",\"created_at\":\"2026-10-10T00:00:00Z\"}\n\n")
+			if _, err := fmt.Fprint(w, "id: 1\ndata: {\"sequence\":1,\"kind\":\"status\",\"message\":\"failed\",\"status\":\"failed\",\"created_at\":\"2026-10-10T00:00:00Z\"}\n\n"); err != nil {
+				t.Error(err)
+			}
 		default:
 			http.Error(w, "missing", 404)
 		}

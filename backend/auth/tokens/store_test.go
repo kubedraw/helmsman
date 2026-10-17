@@ -44,18 +44,22 @@ func TestCredentialStorageScopesRevocationAndJobs(t *testing.T) {
 
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Token string }
-		json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
 		if auth.VerifyServiceProof(body.Token, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), secret) != nil {
-			http.Error(w, "proof", 401)
+			http.Error(w, "proof", http.StatusUnauthorized)
 			return
 		}
 		c, e := s.Resolve(r.Context(), body.Token, "issuer", "aud")
 		if e != nil {
-			http.Error(w, "revoked", 401)
+			http.Error(w, "revoked", http.StatusUnauthorized)
 			return
 		}
 		responseProof, _ := auth.IssueAPIProof(*c, secret)
-		json.NewEncoder(w).Encode(map[string]string{"proof": responseProof})
+		if err := json.NewEncoder(w).Encode(map[string]string{"proof": responseProof}); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer resolver.Close()
 	t.Setenv("AUTH_INTERNAL_URL", resolver.URL)
@@ -136,11 +140,11 @@ func TestCredentialStorageScopesRevocationAndJobs(t *testing.T) {
 	if _, _, e = s.Create(ctx, user, "bad", []string{"projects:read"}, time.Now().Add(91*24*time.Hour)); e != tokens.ErrInvalid {
 		t.Fatal(e)
 	}
-	m2, raw2, e := s.Create(ctx, user, "expires", []string{"projects:read"}, time.Now().Add(time.Hour))
+	m2, _, e := s.Create(ctx, user, "expires", []string{"projects:read"}, time.Now().Add(time.Hour))
 	if e != nil {
 		t.Fatal(e)
 	}
-	raw2 = "hm_" + m2.ID + "_" + strings.Repeat("_", 43)
+	raw2 := "hm_" + m2.ID + "_" + strings.Repeat("_", 43)
 	if _, e = db.Exec("UPDATE api_tokens SET token_hash=$2 WHERE id=$1", m2.ID, auth.TokenHash(raw2)); e != nil {
 		t.Fatal(e)
 	}

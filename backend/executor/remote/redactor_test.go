@@ -33,8 +33,12 @@ func TestRedactorNeverEmitsSplitSecretsOrPrivateKeys(t *testing.T) {
 func TestOversizedLineCannotLeakSecretOrBoundaryPEM(t *testing.T) {
 	var lines []string
 	r := NewRedactor(nil, func(line string) error { lines = append(lines, line); return nil }, nil)
-	r.Write([]byte(strings.Repeat("x", 8190) + "-----BEGIN RSA PRIVATE KEY-----\nPRIVATE_CONTENT\n-----END RSA PRIVATE KEY-----\nsafe\n"))
-	r.Flush()
+	if _, err := r.Write([]byte(strings.Repeat("x", 8190) + "-----BEGIN RSA PRIVATE KEY-----\nPRIVATE_CONTENT\n-----END RSA PRIVATE KEY-----\nsafe\n")); err != nil {
+		t.Error(err)
+	}
+	if err := r.Flush(); err != nil {
+		t.Error(err)
+	}
 	result := strings.Join(lines, "\n")
 	if strings.Contains(result, "PRIVATE_CONTENT") || strings.Contains(result, "RSA PRIVATE") {
 		t.Fatal("boundary PEM leaked")
@@ -43,8 +47,12 @@ func TestOversizedLineCannotLeakSecretOrBoundaryPEM(t *testing.T) {
 		t.Fatal("did not resume after private key")
 	}
 	r = NewRedactor(nil, func(line string) error { lines = append(lines, line); return nil }, nil)
-	r.Write([]byte(strings.Repeat("x", 8190) + "abcdef.0123456789abcdef\n"))
-	r.Flush()
+	if _, err := r.Write([]byte(strings.Repeat("x", 8190) + "abcdef.0123456789abcdef\n")); err != nil {
+		t.Error(err)
+	}
+	if err := r.Flush(); err != nil {
+		t.Error(err)
+	}
 	if strings.Contains(strings.Join(lines, "\n"), "0123456789abcdef") {
 		t.Fatal("long line secret leaked")
 	}
@@ -52,7 +60,9 @@ func TestOversizedLineCannotLeakSecretOrBoundaryPEM(t *testing.T) {
 func TestLogSinkFailureStopsRemoteProcessing(t *testing.T) {
 	stopped := false
 	r := NewRedactor(nil, func(string) error { return errors.New("sink failed") }, func() { stopped = true })
-	r.Write([]byte("record\nsecret\n"))
+	if _, err := r.Write([]byte("record\nsecret\n")); err != nil {
+		t.Error(err)
+	}
 	if e := r.Flush(); e == nil || !stopped {
 		t.Fatal("log sink failure did not request stop")
 	}

@@ -41,7 +41,9 @@ func TestMetricsKeepRoutesBoundedAndPreserveSSEFlush(t *testing.T) {
 	life := NewLifecycle(nil)
 	router := NewRouter()
 	router.HandleFunc("GET /api/v1/jobs/{id}/events", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, "data: event\n\n")
+		if _, err := fmt.Fprint(w, "data: event\n\n"); err != nil {
+			t.Error(err)
+		}
 		if e := http.NewResponseController(w).Flush(); e != nil {
 			t.Error(e)
 		}

@@ -115,7 +115,7 @@ func (b *bundle) step(id, node, hostName, file, title, scope string, stage int, 
 }
 func (b *bundle) generate() error {
 	b.addRuntimePlan()
- b.addPKIConfigs()
+	b.addPKIConfigs()
 	if err := b.script("lib/common.sh", "", "common.sh", map[string]any{"Hash": b.response.TopologyHash}); err != nil {
 		return err
 	}

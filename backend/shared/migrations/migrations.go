@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"io/fs"
 	"regexp"
 	"strconv"
@@ -32,7 +33,7 @@ func load(source fs.FS) ([]migration, error) {
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("no database migrations")
 	}
-	pattern := regexp.MustCompile("^sql/([0-9]{6})_[a-z][a-z0-9_]*\\.sql$")
+	pattern := regexp.MustCompile(`^sql/([0-9]{6})_[a-z][a-z0-9_]*\.sql$`)
 	result := make([]migration, 0, len(paths))
 	for index, path := range paths {
 		match := pattern.FindStringSubmatch(path)
@@ -71,7 +72,7 @@ func apply(ctx context.Context, db *sql.DB, source fs.FS) error {
 	if err != nil {
 		return fmt.Errorf("begin schema migration: %w", err)
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	for _, statement := range []string{"SET LOCAL lock_timeout = '30s'", "SET LOCAL statement_timeout = '60s'"} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("configure schema migration: %w", err)
@@ -97,18 +98,20 @@ func apply(ctx context.Context, db *sql.DB, source fs.FS) error {
 		var version int64
 		var name, checksum string
 		if err := rows.Scan(&version, &name, &checksum); err != nil {
-			rows.Close()
+			cleanup.Close(rows)
 			return err
 		}
 		if applied >= len(pending) || version != pending[applied].version ||
 			name != pending[applied].name || checksum != pending[applied].checksum {
-			rows.Close()
+			cleanup.Close(rows)
 			return fmt.Errorf("database migration history differs from this build at version %d; applied migrations must not be edited", version)
 		}
 		applied++
 	}
 	err = rows.Err()
-	rows.Close()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return err
 	}

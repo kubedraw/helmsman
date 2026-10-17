@@ -1,0 +1,23 @@
+minVersion = "v8.25.0"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "Fixed fake kubeadm token used by redaction and credential-parser fixtures"
+condition = "AND"
+paths = [
+  '''^backend/executor/(remote/redactor_test|runner/runner_test)\.go$''',
+  '''^backend/(shared|provisioner)/generator/bundle_test\.go$'''
+]
+regexTarget = "secret"
+regexes = ['''^abcdef\.0123456789abcdef$''']
+
+[[allowlists]]
+targetRules = ["private-key"]
+description = "Deliberately invalid private-key payload for the redaction test"
+condition = "AND"
+paths = ['''^backend/executor/remote/redactor_test\.go$''']
+regexTarget = "match"
+regexes = ['''VERY_PRIVATE_PAYLOAD''']

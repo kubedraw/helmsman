@@ -1,0 +1,91 @@
+# Adapted from co-visionnage/.github, revision a75c4e38eddc70dedc83667ce75c0ba5289d3791.
+name: Docker Publish
+on:
+  workflow_call:
+    inputs:
+      context:
+        type: string
+        default: "."
+      dockerfile:
+        type: string
+        required: true
+      image-name:
+        type: string
+        required: true
+    outputs:
+      image-tag:
+        description: Commit tag of the published image
+        value: ${{ jobs.build.outputs.image-tag }}
+      image:
+        description: Full image reference
+        value: ${{ jobs.build.outputs.image }}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image-tag: ${{ steps.meta.outputs.tag }}
+      image: ${{ steps.meta.outputs.image }}
+      artifact-name: ${{ steps.meta.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Image metadata
+        id: meta
+        shell: bash
+        env:
+          IMAGE_NAME: ${{ inputs.image-name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          image="ghcr.io/${IMAGE_NAME,,}"
+          tag="${COMMIT:0:7}"
+          {
+            echo "tag=$tag"
+            echo "image=$image:$tag"
+            echo "name=$image"
+            echo "artifact=${IMAGE_NAME//\//-}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}
+            ${{ steps.meta.outputs.name }}:latest
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          build-args: VERSION=${{ steps.meta.outputs.tag }}
+          cache-from: type=gha,scope=${{ inputs.image-name }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.image-name }}
+  scan:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Scan published image (report mode)
+        shell: bash
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          mkdir -p tmp/security
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD aquasec/trivy:0.75.0 image \
+            --severity HIGH,CRITICAL --exit-code 0 --format json "$IMAGE" > tmp/security/image.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: image-scan-${{ needs.build.outputs.artifact-name }}
+          path: tmp/security/image.json
+          retention-days: 7
