@@ -1,0 +1,53 @@
+// Package testutil creates disposable PostgreSQL schemas for integration tests.
+package testutil
+
+import (
+	"context"
+	"database/sql"
+	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/migrations"
+	"github.com/lib/pq"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+)
+
+func Database(t testing.TB) *sql.DB {
+	t.Helper()
+	dsn := os.Getenv("HELMSMAN_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("HELMSMAN_TEST_DATABASE_URL is required for PostgreSQL integration tests")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		t.Fatal("invalid PostgreSQL test URL")
+	}
+	root, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := "test_isolated_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err = root.Exec("CREATE SCHEMA " + pq.QuoteIdentifier(schema)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := root.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); err != nil {
+			t.Error(err)
+		}
+		root.Close()
+	})
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	db, err := sql.Open("postgres", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(12)
+	t.Cleanup(func() { db.Close() })
+	if err = migrations.Apply(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}

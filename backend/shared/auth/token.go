@@ -17,9 +17,11 @@ const (
 )
 
 type Claims struct {
-	UserID string `json:"user_id"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
+	APITokenID string   `json:"api_token_id,omitempty"`
+	Scopes     []string `json:"scopes,omitempty"`
+	UserID     string   `json:"user_id"`
+	Email      string   `json:"email"`
+	Role       string   `json:"role"`
 	jwt.RegisteredClaims
 }
 

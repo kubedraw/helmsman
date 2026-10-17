@@ -1,0 +1,51 @@
+images:
+  repository: ghcr.io/kubedraw/helmsman
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+replicas: 2
+existingSecret: helmsman-app
+database:
+  host: postgres.example.internal
+  port: 5432
+  name: helmsman
+  user: helmsman
+  caKey: ca.crt
+  cidrs: ["10.0.0.0/8"]
+jwt:
+  issuer: helmsman-auth
+  audience: helmsman
+  expiry: 1h
+http:
+  maxBodyBytes: 1048576
+  ratePerMinute: 120
+  rateBurst: 30
+execution:
+  enabled: false
+  inventorySecret: ""
+  hostCidrs: []
+  sshPort: 22
+oidc:
+  enabled: false
+  issuer: ""
+  cidrs: []
+  port: 443
+  clientId: helmsman
+  frontendUrl: ""
+  clientSecretKey: ""
+ingress:
+  enabled: false
+  className: nginx
+  host: helmsman.example.internal
+  tlsSecret: helmsman-ingress-tls
+  controllerNamespace: ingress-nginx
+metrics:
+  enabled: false
+  namespace: monitoring
+  labels: {}
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 512Mi}
+frontendResources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: "1", memory: 768Mi}

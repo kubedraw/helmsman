@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
@@ -19,6 +22,8 @@ func main() {
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	log.Info("Starting topology service",
 		slog.String("app", cfg.AppName),
@@ -30,10 +35,11 @@ func main() {
 
 	httpHandler := middleware.Stack(cfg, log, mux)
 
-	addr := ":8082"
+	addr := cfg.Address(8082)
 	log.Info("Server starting", "address", addr)
 
-	if err := httpx.NewServer(addr, httpHandler).ListenAndServe(); err != nil {
+	lifecycle := httpx.NewLifecycle(nil)
+	if err := httpx.Serve(ctx, httpx.NewServer(addr, lifecycle.Handler(httpHandler)), lifecycle); err != nil {
 		log.Error("Server failed", "error", err)
 	}
 }

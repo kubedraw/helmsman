@@ -161,9 +161,9 @@ func TestLeaseLossIsInterruptedNeverRequeued(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := s.Claim(ctx, "execution")
-	if err != nil {
-		t.Fatal(err)
+	c, err := s.Claim(ctx, "planning")
+	if err != nil || c == nil {
+		t.Fatal("planning claim failed", err)
 	}
 	if _, err = s.DB.Exec("UPDATE jobs SET lease_until=now()-interval '1 second' WHERE id=$1", j.ID); err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestLeaseLossIsInterruptedNeverRequeued(t *testing.T) {
 	if err != nil || end.Status != "interrupted" {
 		t.Fatal(end, err)
 	}
-	next, err := s.Claim(ctx, "execution")
+	next, err := s.Claim(ctx, "planning")
 	if err != nil || next != nil {
 		t.Fatal("execution retried", err)
 	}

@@ -124,3 +124,10 @@ bash scripts/check-backend.sh vet
 Generate artifacts формирует серверный пакет подготовки хостов, индивидуальных kubeadm init/join, runtime, LB/external etcd и кластерных компонентов Helm. UI проверяет SHA-256/manifest/зависимости и скачивает TAR с исходными правами. Токены, ключи и пароли создаются при исполнении на Linux; в API их нет.
 
 Цель первого испытания — Ubuntu/Debian VM в будущем локальном Proxmox. Создание VM и SSH jobs пока выполняются отдельно. [Файлы, настройки, порядок установки и ограничения](docs/generation.md).
+
+## Развёртывание и эксплуатация
+
+- [Контейнеры, секреты, readiness и обновления](docs/operations.md)
+- [Kubernetes и Helm](docs/kubernetes.md)
+
+- [Локальные VM в Proxmox через Terraform](docs/proxmox.md)

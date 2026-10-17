@@ -1,0 +1,32 @@
+{
+  "realm": "helmsman",
+  "enabled": true,
+  "registrationAllowed": false,
+  "verifyEmail": true,
+  "sslRequired": "external",
+  "clients": [
+    {
+      "clientId": "helmsman",
+      "name": "Helmsman",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/api/v1/auth/oidc/callback"
+      ],
+      "webOrigins": [],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "email"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ]
+}

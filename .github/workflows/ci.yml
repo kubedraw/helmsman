@@ -34,7 +34,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: '1.27.2'
           cache-dependency-path: backend/**/go.sum
       - name: Check generated Go API types
         run: |
@@ -45,6 +45,12 @@ jobs:
         run: bash scripts/check-backend.sh build
       - name: Run tests
         run: bash scripts/check-backend.sh test
+      - name: Build and test CLI
+        run: |
+          cd cli
+          go build ./...
+          go test ./...
+          go vet ./...
       - name: Vet all services
         run: bash scripts/check-backend.sh vet
 
@@ -81,3 +87,65 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Test topology, catalog and project UI
         run: pnpm test:e2e
+
+
+  containers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        dockerfile:
+          - backend/auth/Dockerfile
+          - backend/storage/Dockerfile
+          - backend/topology/Dockerfile
+          - backend/provisioner/Dockerfile
+          - backend/executor/Dockerfile
+          - backend/catalog/Dockerfile
+          - backend/api-gateway/Dockerfile
+          - backend/shared/Dockerfile.migrate
+          - frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose runtime configuration
+        run: node scripts/check-containers.mjs
+      - name: Build nonroot image
+        run: docker build -f "${{ matrix.dockerfile }}" -t helmsman-ci:test .
+
+
+  deployments:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "24"}
+      - uses: pnpm/action-setup@v4
+        with: {version: 11.20.0}
+      - name: Install YAML parser from locked frontend dependencies
+        run: pnpm --dir frontend install --frozen-lockfile
+      - name: Test Helm installer checksum verification
+        run: node --test scripts/helm-install.test.mjs
+      - name: Install verified Helm
+        shell: bash
+        run: |
+          helm_archive=helm-v3.22.0-linux-amd64.tar.gz
+          curl --fail --location --retry 3 "https://get.helm.sh/$helm_archive" -o "$helm_archive"
+          curl --fail --location --retry 3 "https://get.helm.sh/$helm_archive.sha256sum" -o "$helm_archive.sha256sum"
+          sha256sum --check "$helm_archive.sha256sum"
+          tar -xzf "$helm_archive" linux-amd64/helm
+          sudo install linux-amd64/helm /usr/local/bin/helm
+      - name: Validate default and enabled Kubernetes configurations
+        run: node scripts/check-deployments.mjs
+
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deployments/terraform/proxmox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: {terraform_version: "1.16.5"}
+      - run: terraform init -backend=false -lockfile=readonly
+      - run: terraform fmt -check -recursive
+      - run: terraform validate
+      - run: terraform test

@@ -128,6 +128,22 @@ type APIError struct {
 	Message string       `json:"message"`
 }
 
+// APITokenList defines model for APITokenList.
+type APITokenList struct {
+	Items []APITokenMetadata `json:"items"`
+}
+
+// APITokenMetadata defines model for APITokenMetadata.
+type APITokenMetadata struct {
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	ID         string     `json:"id"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	Scopes     []string   `json:"scopes"`
+}
+
 // AnalysisDependency defines model for AnalysisDependency.
 type AnalysisDependency struct {
 	DependsOn []string `json:"depends_on"`
@@ -190,6 +206,11 @@ type ArtifactKind string
 // ArtifactMode defines model for Artifact.Mode.
 type ArtifactMode string
 
+// AuthProviders defines model for AuthProviders.
+type AuthProviders struct {
+	Oidc bool `json:"oidc"`
+}
+
 // CNI defines model for CNI.
 type CNI struct {
 	Description string   `json:"description"`
@@ -225,6 +246,12 @@ type CatalogComponent struct {
 // CatalogComponentCategory defines model for CatalogComponent.Category.
 type CatalogComponentCategory string
 
+// ChangeMemberRequest defines model for ChangeMemberRequest.
+type ChangeMemberRequest struct {
+	Email string `json:"email"`
+	Role  string `json:"role"`
+}
+
 // CompatibilityRule defines model for CompatibilityRule.
 type CompatibilityRule struct {
 	AllowedValues []string `json:"allowed_values"`
@@ -243,6 +270,13 @@ type ComponentVersion struct {
 	Version          string   `json:"version"`
 }
 
+// CreateAPITokenRequest defines model for CreateAPITokenRequest.
+type CreateAPITokenRequest struct {
+	ExpiresAt time.Time `json:"expires_at"`
+	Name      string    `json:"name"`
+	Scopes    []string  `json:"scopes"`
+}
+
 // CreateJobRequest defines model for CreateJobRequest.
 type CreateJobRequest struct {
 	GraphRevision  int64  `json:"graph_revision"`
@@ -255,7 +289,19 @@ type CreateJobRequest struct {
 type CreateProjectRequest struct {
 	Description string         `json:"description,omitempty"`
 	Name        string         `json:"name"`
+	TeamID      *string        `json:"team_id,omitempty"`
 	Topology    StoredTopology `json:"topology"`
+}
+
+// CreateTeamRequest defines model for CreateTeamRequest.
+type CreateTeamRequest struct {
+	Name string `json:"name"`
+}
+
+// CreatedAPIToken defines model for CreatedAPIToken.
+type CreatedAPIToken struct {
+	Metadata APITokenMetadata `json:"metadata"`
+	Token    string           `json:"token"`
 }
 
 // Edge defines model for Edge.
@@ -274,6 +320,11 @@ type ErrorCode string
 type ErrorResponse struct {
 	Error     APIError `json:"error"`
 	RequestID string   `json:"request_id"`
+}
+
+// ExecutionCapabilities defines model for ExecutionCapabilities.
+type ExecutionCapabilities struct {
+	Enabled bool `json:"enabled"`
 }
 
 // FieldError defines model for FieldError.
@@ -362,14 +413,17 @@ type Job struct {
 	CancelRequested bool           `json:"cancel_requested"`
 	CompletedAt     *time.Time     `json:"completed_at,omitempty"`
 	CreatedAt       time.Time      `json:"created_at"`
+	DeadlineAt      *time.Time     `json:"deadline_at,omitempty"`
 	Error           string         `json:"error"`
 	GraphRevision   int64          `json:"graph_revision"`
 	ID              string         `json:"id"`
 	Mode            string         `json:"mode"`
+	Phase           string         `json:"phase"`
 	ProjectID       string         `json:"project_id"`
 	ResultCode      string         `json:"result_code"`
 	StartedAt       *time.Time     `json:"started_at,omitempty"`
 	Status          string         `json:"status"`
+	TeamID          *string        `json:"team_id,omitempty"`
 	Topology        StoredTopology `json:"topology"`
 	TopologyHash    string         `json:"topology_hash"`
 	UserID          string         `json:"user_id"`
@@ -392,6 +446,27 @@ type JobList = []Job
 type JobResult struct {
 	Analysis AnalyzeResponse  `json:"analysis"`
 	Bundle   GenerateResponse `json:"bundle"`
+}
+
+// JobTask defines model for JobTask.
+type JobTask struct {
+	ArtifactPath string     `json:"artifact_path"`
+	CompletedAt  *time.Time `json:"completed_at,omitempty"`
+	ExitCode     *int       `json:"exit_code,omitempty"`
+	Host         string     `json:"host"`
+	ID           string     `json:"id"`
+	Message      string     `json:"message"`
+	NodeID       string     `json:"node_id"`
+	Scope        string     `json:"scope"`
+	Stage        string     `json:"stage"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+	Status       string     `json:"status"`
+	StepID       string     `json:"step_id"`
+}
+
+// JobTaskList defines model for JobTaskList.
+type JobTaskList struct {
+	Items []JobTask `json:"items"`
 }
 
 // KubernetesVersion defines model for KubernetesVersion.
@@ -436,12 +511,14 @@ type Point struct {
 
 // Project defines model for Project.
 type Project struct {
+	AccessRole  string         `json:"access_role,omitempty"`
 	CreatedAt   time.Time      `json:"created_at"`
 	Description string         `json:"description"`
 	ID          string         `json:"id"`
 	Name        string         `json:"name"`
 	Revision    int64          `json:"revision,omitempty"`
 	Status      string         `json:"status"`
+	TeamID      *string        `json:"team_id,omitempty"`
 	Topology    StoredTopology `json:"topology"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 	UserID      string         `json:"user_id"`
@@ -480,6 +557,29 @@ type RunArtifact struct {
 
 // RunArtifactList defines model for RunArtifactList.
 type RunArtifactList = []RunArtifact
+
+// SaveTemplateRequest defines model for SaveTemplateRequest.
+type SaveTemplateRequest struct {
+	Description      string         `json:"description,omitempty"`
+	ExpectedRevision *int64         `json:"expected_revision,omitempty"`
+	Name             string         `json:"name"`
+	Topology         StoredTopology `json:"topology"`
+}
+
+// SavedTemplate defines model for SavedTemplate.
+type SavedTemplate struct {
+	CreatedAt   time.Time      `json:"created_at"`
+	Description string         `json:"description"`
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Revision    int64          `json:"revision"`
+	Topology    StoredTopology `json:"topology"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	UserID      string         `json:"user_id"`
+}
+
+// SavedTemplateList defines model for SavedTemplateList.
+type SavedTemplateList = []SavedTemplate
 
 // SettingSchema defines model for SettingSchema.
 type SettingSchema struct {
@@ -527,6 +627,29 @@ type SettingsSchemaType string
 // StoredTopology defines model for StoredTopology.
 type StoredTopology = json.RawMessage
 
+// Team defines model for Team.
+type Team struct {
+	CreatedAt time.Time `json:"created_at"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	OwnerID   string    `json:"owner_id"`
+	Role      string    `json:"role"`
+}
+
+// TeamList defines model for TeamList.
+type TeamList = []Team
+
+// TeamMember defines model for TeamMember.
+type TeamMember struct {
+	Email    string    `json:"email"`
+	JoinedAt time.Time `json:"joined_at"`
+	Role     string    `json:"role"`
+	UserID   string    `json:"user_id"`
+}
+
+// TeamMemberList defines model for TeamMemberList.
+type TeamMemberList = []TeamMember
+
 // Topology defines model for Topology.
 type Topology struct {
 	Edges    []Edge    `json:"edges"`
@@ -536,9 +659,10 @@ type Topology struct {
 
 // UpdateProjectRequest Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph.
 type UpdateProjectRequest struct {
-	Description *string        `json:"description,omitempty"`
-	Name        *string        `json:"name,omitempty"`
-	Topology    StoredTopology `json:"topology"`
+	Description      *string        `json:"description,omitempty"`
+	ExpectedRevision *int64         `json:"expected_revision,omitempty"`
+	Name             *string        `json:"name,omitempty"`
+	Topology         StoredTopology `json:"topology"`
 }
 
 // ValidateRequest defines model for ValidateRequest.
@@ -574,6 +698,9 @@ type LoginJSONRequestBody = LoginRequest
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = RegisterRequest
 
+// CreateAPITokenJSONRequestBody defines body for CreateAPIToken for application/json ContentType.
+type CreateAPITokenJSONRequestBody = CreateAPITokenRequest
+
 // GenerateArtifactsJSONRequestBody defines body for GenerateArtifacts for application/json ContentType.
 type GenerateArtifactsJSONRequestBody = GenerateRequest
 
@@ -585,6 +712,21 @@ type CreateProjectJSONRequestBody = CreateProjectRequest
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = UpdateProjectRequest
+
+// CreateTeamJSONRequestBody defines body for CreateTeam for application/json ContentType.
+type CreateTeamJSONRequestBody = CreateTeamRequest
+
+// RemoveTeamMemberJSONRequestBody defines body for RemoveTeamMember for application/json ContentType.
+type RemoveTeamMemberJSONRequestBody = ChangeMemberRequest
+
+// ChangeTeamMemberJSONRequestBody defines body for ChangeTeamMember for application/json ContentType.
+type ChangeTeamMemberJSONRequestBody = ChangeMemberRequest
+
+// CreateTemplateJSONRequestBody defines body for CreateTemplate for application/json ContentType.
+type CreateTemplateJSONRequestBody = SaveTemplateRequest
+
+// UpdateTemplateJSONRequestBody defines body for UpdateTemplate for application/json ContentType.
+type UpdateTemplateJSONRequestBody = SaveTemplateRequest
 
 // ValidateTopologyJSONRequestBody defines body for ValidateTopology for application/json ContentType.
 type ValidateTopologyJSONRequestBody = ValidateRequest

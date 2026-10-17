@@ -43,3 +43,21 @@ temp/
 
 # Local credentials and trusted SSH hosts
 /deployments/docker-compose/secrets/
+
+# Local CLI binaries
+/cli/cli
+/cli/cli.exe
+/cli/helmsman
+/cli/helmsman.exe
+
+# Terraform local state and configuration
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+!example.tfvars.json
+crash.*.log
+values.production.yaml
+rendered.yaml

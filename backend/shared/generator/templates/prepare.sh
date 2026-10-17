@@ -57,10 +57,12 @@ sysctl --system
 install -d -m 0755 /etc/apt/keyrings
 download_file {{q (printf "https://pkgs.k8s.io/core:/stable:/v%s/deb/Release.key" .Minor)}} /etc/apt/keyrings/helmsman-kubernetes.asc
 gpg --batch --yes --dearmor -o /etc/apt/keyrings/helmsman-kubernetes.gpg /etc/apt/keyrings/helmsman-kubernetes.asc
+chmod 0644 /etc/apt/keyrings/helmsman-kubernetes.gpg
 printf '%s\n' {{q (printf "deb [signed-by=/etc/apt/keyrings/helmsman-kubernetes.gpg] https://pkgs.k8s.io/core:/stable:/v%s/deb/ /" .Minor)}} > /etc/apt/sources.list.d/helmsman-kubernetes.list
 {{if eq .Host.Runtime "cri-o"}}
 download_file {{q (printf "https://download.opensuse.org/repositories/isv:/cri-o:/stable:/v%s/deb/Release.key" .Minor)}} /etc/apt/keyrings/helmsman-crio.asc
 gpg --batch --yes --dearmor -o /etc/apt/keyrings/helmsman-crio.gpg /etc/apt/keyrings/helmsman-crio.asc
+chmod 0644 /etc/apt/keyrings/helmsman-crio.gpg
 printf '%s\n' {{q (printf "deb [signed-by=/etc/apt/keyrings/helmsman-crio.gpg] https://download.opensuse.org/repositories/isv:/cri-o:/stable:/v%s/deb/ /" .Minor)}} > /etc/apt/sources.list.d/helmsman-crio.list
 {{end}}
 apt-get update

@@ -1,144 +1,164 @@
-x-service-environment: &service-environment
+x-runtime: &runtime
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  stop_grace_period: 120s
+  init: true
+  restart: unless-stopped
+  mem_limit: 512m
+  cpus: 1
+  pids_limit: 128
+x-env: &env
+  ENV: development
   JWT_SECRET_FILE: /run/secrets/jwt_secret
   JWT_ISSUER: helmsman-auth
   JWT_AUDIENCE: helmsman
-  JWT_EXPIRY: 1h
+  AUTH_INTERNAL_URL: http://auth:8081
   HTTP_MAX_BODY_BYTES: "1048576"
   HTTP_RATE_PER_MINUTE: "120"
   HTTP_RATE_BURST: "30"
-
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: helmsman-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: helmsman
-      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
       POSTGRES_DB: helmsman
-    secrets:
-      - db_password
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [postgres_data:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U helmsman"]
+      test: ["CMD-SHELL", "pg_isready -U helmsman -d helmsman"]
       interval: 5s
-      timeout: 5s
-      retries: 5
-
+      timeout: 3s
+      retries: 20
   auth:
+    <<: *runtime
     build:
       context: ../../
       dockerfile: backend/auth/Dockerfile
-    container_name: helmsman-auth
     environment:
-      <<: *service-environment
+      <<: *env
+      APP_NAME: helmsman-auth
+      PORT: "8081"
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_USER: helmsman
-      DB_PASSWORD_FILE: /run/secrets/db_password
       DB_NAME: helmsman
-      PORT: "8080"
-    secrets:
-      - jwt_secret
-      - db_password
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [jwt_secret, db_password]
     depends_on:
-      postgres:
-        condition: service_healthy
-
+      postgres: {condition: service_healthy}
   storage:
+    <<: *runtime
     build:
       context: ../../
       dockerfile: backend/storage/Dockerfile
-    container_name: helmsman-storage
     environment:
-      <<: *service-environment
+      <<: *env
+      APP_NAME: helmsman-storage
+      PORT: "8080"
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_USER: helmsman
-      DB_PASSWORD_FILE: /run/secrets/db_password
       DB_NAME: helmsman
-      PORT: "8080"
-    secrets:
-      - jwt_secret
-      - db_password
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [jwt_secret, db_password]
     depends_on:
-      postgres:
-        condition: service_healthy
-
+      postgres: {condition: service_healthy}
   topology:
+    <<: *runtime
     build:
       context: ../../
       dockerfile: backend/topology/Dockerfile
-    container_name: helmsman-topology
-    environment: *service-environment
-    secrets:
-      - jwt_secret
-
+    environment:
+      <<: *env
+      APP_NAME: helmsman-topology
+      PORT: "8082"
+    secrets: [jwt_secret]
   provisioner:
+    <<: *runtime
     build:
       context: ../../
       dockerfile: backend/provisioner/Dockerfile
-    container_name: helmsman-provisioner
     environment:
-      <<: *service-environment
+      <<: *env
+      APP_NAME: helmsman-provisioner
+      PORT: "8083"
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_USER: helmsman
-      DB_PASSWORD_FILE: /run/secrets/db_password
       DB_NAME: helmsman
-    secrets:
-      - jwt_secret
-      - db_password
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      EXECUTION_ENABLED: "false"
+    secrets: [jwt_secret, db_password]
     depends_on:
-      postgres:
-        condition: service_healthy
-
+      postgres: {condition: service_healthy}
   executor:
+    <<: *runtime
     build:
       context: ../../
       dockerfile: backend/executor/Dockerfile
-    container_name: helmsman-executor
     environment:
-      <<: *service-environment
-      SSH_KNOWN_HOSTS_FILE: /run/secrets/ssh_known_hosts
-    secrets:
-      - jwt_secret
-      - ssh_known_hosts
-
+      <<: *env
+      APP_NAME: helmsman-executor
+      PORT: "8084"
+      EXECUTION_ENABLED: "false"
+    secrets: [jwt_secret]
   catalog:
+    <<: *runtime
     build:
       context: ../../
       dockerfile: backend/catalog/Dockerfile
-    container_name: helmsman-catalog
-    environment: *service-environment
-    secrets:
-      - jwt_secret
-
+    environment:
+      <<: *env
+      APP_NAME: helmsman-catalog
+      PORT: "8085"
+    secrets: [jwt_secret]
   api-gateway:
+    <<: *runtime
     build:
       context: ../../
       dockerfile: backend/api-gateway/Dockerfile
-    container_name: helmsman-api-gateway
-    ports:
-      - "127.0.0.1:8000:8000"
-    environment: *service-environment
-    secrets:
-      - jwt_secret
+    environment:
+      <<: *env
+      APP_NAME: helmsman-api-gateway
+      PORT: "8000"
+      AUTH_URL: http://auth:8081
+      STORAGE_URL: http://storage:8080
+      TOPOLOGY_URL: http://topology:8082
+      PROVISIONER_URL: http://provisioner:8083
+      EXECUTOR_URL: http://executor:8084
+      CATALOG_URL: http://catalog:8085
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    secrets: [jwt_secret]
     depends_on:
-      - auth
-      - storage
-      - topology
-      - provisioner
-      - executor
-      - catalog
-
+      auth: {condition: service_healthy}
+      storage: {condition: service_healthy}
+      topology: {condition: service_healthy}
+      provisioner: {condition: service_healthy}
+      executor: {condition: service_healthy}
+      catalog: {condition: service_healthy}
+  frontend:
+    <<: *runtime
+    build:
+      context: ../../
+      dockerfile: frontend/Dockerfile
+    mem_limit: 768m
+    environment:
+      HELMSMAN_API_URL: http://api-gateway:8000
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/.next/cache:size=128m,uid=65532,gid=65532,mode=0700
+    ports: ["127.0.0.1:${FRONTEND_PORT:-3001}:3000"]
+    depends_on:
+      api-gateway: {condition: service_healthy}
 secrets:
   jwt_secret:
     file: ./secrets/jwt_secret
   db_password:
     file: ./secrets/db_password
-  ssh_known_hosts:
-    file: ./secrets/known_hosts
-
 volumes:
   postgres_data:

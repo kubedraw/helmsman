@@ -53,7 +53,7 @@ func (b *bundle) addClusterComponent(n api.Node) (string, error) {
 				bgp = "Enabled"
 			}
 			values := map[string]any{
-				"installation": map[string]any{"calicoNetwork": map[string]any{"bgp": bgp, "ipPools": []any{map[string]any{"cidr": property(n, "podCidr"), "blockSize": 24, "encapsulation": encapsulation, "natOutgoing": "Enabled", "nodeSelector": "all()"}}}},
+				"installation": map[string]any{"calicoNetwork": map[string]any{"nodeAddressAutodetectionV4": map[string]string{"kubernetes": "NodeInternalIP"}, "bgp": bgp, "ipPools": []any{map[string]any{"cidr": property(n, "podCidr"), "blockSize": 24, "encapsulation": encapsulation, "natOutgoing": "Enabled", "nodeSelector": "all()"}}}},
 				"tolerations":  []any{map[string]string{"key": "node-role.kubernetes.io/control-plane", "operator": "Exists", "effect": "NoSchedule"}},
 			}
 			commands = b.helmFiles(n, prefix, "calico", "projectcalico", "https://docs.tigera.io/calico/charts", "tigera-operator", "v"+property(n, "version"), "tigera-operator", values)

@@ -1,0 +1,20 @@
+# inventory.json paths must refer to files inside /run/helmsman/inventory.
+services:
+  provisioner:
+    environment:
+      EXECUTION_ENABLED: "true"
+      EXECUTION_INVENTORY_FILE: /run/helmsman/inventory/inventory.json
+    volumes: ["${EXECUTION_INVENTORY_DIR:?Set an absolute inventory directory}:/run/helmsman/inventory:ro"]
+  executor:
+    environment:
+      EXECUTION_ENABLED: "true"
+      EXECUTION_INVENTORY_FILE: /run/helmsman/inventory/inventory.json
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: helmsman
+      DB_NAME: helmsman
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [jwt_secret, db_password]
+    volumes: ["${EXECUTION_INVENTORY_DIR:?Set an absolute inventory directory}:/run/helmsman/inventory:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}

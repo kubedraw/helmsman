@@ -21,6 +21,7 @@ async function fixture(page, { role = "editor", projects = [] } = {}) {
     localStorage.setItem("helmsman_token", "header." + btoa(JSON.stringify(claims)) + ".signature")
   }, { role, userId })
   await page.route("**/api/v1/**", async (route) => {
+    if (new URL(route.request().url()).pathname === "/api/v1/execution/capabilities") return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({enabled:false})})
     const request = route.request()
     const path = new URL(request.url()).pathname
     if (path === "/api/v1/analyze") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(analysisResponse(request.postDataJSON().topology)) })

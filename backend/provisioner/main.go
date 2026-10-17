@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/kubedraw/helmsman/backend/provisioner/handler"
 	"github.com/kubedraw/helmsman/backend/shared/config"
@@ -45,7 +44,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(12)
+	httpx.ConfigureDatabase(db)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err = migrations.Apply(ctx, db); err != nil {
@@ -54,22 +53,25 @@ func main() {
 	}
 	store := &jobs.Store{DB: db}
 	workerDone := make(chan struct{})
-	go func() { defer close(workerDone); store.Run(ctx, "simulation", handler.SimulationProcessor(store)) }()
+	go func() { defer close(workerDone); store.Run(ctx, "planning", handler.PlanningProcessor(store)) }()
 	mux := newRouter(cfg, store)
 
 	httpHandler := middleware.Stack(cfg, log, mux)
 
-	addr := ":8083"
+	addr := cfg.Address(8083)
 	log.Info("Server starting", "address", addr)
 
-	server := httpx.NewServer(addr, httpHandler)
-	go func() {
-		<-ctx.Done()
-		end, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		_ = server.Shutdown(end)
-	}()
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	lifecycle := httpx.NewLifecycle(db)
+	lifecycle.Check = func(context.Context) error {
+		select {
+		case <-workerDone:
+			return errors.New("planning worker stopped")
+		default:
+			return nil
+		}
+	}
+	server := httpx.NewServer(addr, lifecycle.Handler(httpHandler))
+	if err := httpx.Serve(ctx, server, lifecycle); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("Server failed", "error", err)
 	}
 	stop()
@@ -86,18 +88,19 @@ func newRouter(cfg *config.Config, stores ...*jobs.Store) http.Handler {
 	mux.Handle("POST /api/v1/generate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(provisionerHandler.Generate))))
 
 	if len(stores) > 0 {
-		h := &handler.JobHandler{Store: stores[0]}
+		h := &handler.JobHandler{Store: stores[0], ExecutionEnabled: cfg.ExecutionEnabled}
 		protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
-		write := func(fn http.HandlerFunc) http.Handler { return protect(middleware.RequireRoles("editor", "admin")(fn)) }
-		mux.Handle("POST /api/v1/jobs", write(h.Create))
+		mux.Handle("GET /api/v1/execution/capabilities", protect(http.HandlerFunc(h.Capabilities)))
+		mux.Handle("POST /api/v1/jobs", protect(http.HandlerFunc(h.Create)))
 		mux.Handle("GET /api/v1/jobs", protect(http.HandlerFunc(h.List)))
 		mux.Handle("GET /api/v1/jobs/{id}", protect(http.HandlerFunc(h.Get)))
 		mux.Handle("GET /api/v1/jobs/{id}/events", protect(http.HandlerFunc(h.Events)))
 		mux.Handle("GET /api/v1/jobs/{id}/result", protect(http.HandlerFunc(h.Result)))
 		mux.Handle("GET /api/v1/jobs/{id}/artifacts", protect(http.HandlerFunc(h.Artifacts)))
+		mux.Handle("GET /api/v1/jobs/{id}/tasks", protect(http.HandlerFunc(h.Tasks)))
 		mux.Handle("GET /api/v1/jobs/{id}/logs", protect(http.HandlerFunc(h.Logs)))
 		mux.Handle("GET /api/v1/artifacts/{id}/download", protect(http.HandlerFunc(h.Download)))
-		mux.Handle("POST /api/v1/jobs/{id}/cancel", write(h.Cancel))
+		mux.Handle("POST /api/v1/jobs/{id}/cancel", protect(http.HandlerFunc(h.Cancel)))
 	}
 	return mux
 }

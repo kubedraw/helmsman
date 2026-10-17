@@ -1,0 +1,51 @@
+{{- if .Values.metrics.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "hm.name" . }}
+  labels:
+    {{- include "hm.labels" . | nindent 4 }}
+    {{- with .Values.metrics.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+      app.kubernetes.io/name: helmsman
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: NotIn
+        values: [frontend]
+  namespaceSelector:
+    matchNames: [{{ .Release.Namespace | quote }}]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 5s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "hm.name" . }}
+  labels:
+    {{- include "hm.labels" . | nindent 4 }}
+    {{- with .Values.metrics.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: helmsman
+      rules:
+        - alert: HelmsmanUnavailable
+          expr: up{namespace="{{ .Release.Namespace }}",service=~"{{ include "hm.name" . }}-.*"} == 0
+          for: 2m
+          labels: {severity: critical}
+          annotations: {summary: "Helmsman service cannot be scraped"}
+        - alert: HelmsmanServerErrors
+          expr: sum(rate(helmsman_http_requests_total{namespace="{{ .Release.Namespace }}",status=~"5.."}[5m])) / clamp_min(sum(rate(helmsman_http_requests_total{namespace="{{ .Release.Namespace }}"}[5m])), 0.001) > 0.05
+          for: 5m
+          labels: {severity: warning}
+          annotations: {summary: "Helmsman HTTP errors exceed 5 percent"}
+{{- end }}

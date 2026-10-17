@@ -100,7 +100,8 @@ func startSSHServer(t *testing.T, signer cryptossh.Signer, mode string) (string,
 				close(started)
 				switch mode {
 				case "hold":
-					io.Copy(io.Discard, channel) // blocked until client cancellation closes the connection
+					// A running command may have closed stdin; only transport closure ends it.
+					_ = conn.Wait()
 				case "overflow":
 					io.Copy(channel, strings.NewReader(strings.Repeat("x", MaxOutputBytes+65536)))
 				default:
@@ -201,6 +202,11 @@ func TestCancellationAndOutputLimits(t *testing.T) {
 				t.Fatal("command never started")
 			}
 			if mode == "hold" {
+				select {
+				case err := <-result:
+					t.Fatalf("command ended before cancellation: %v", err)
+				case <-time.After(25 * time.Millisecond):
+				}
 				cancel()
 			}
 			select {

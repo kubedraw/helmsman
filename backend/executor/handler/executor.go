@@ -97,6 +97,12 @@ func (h *ExecutorHandler) Routes(cfg *config.Config) http.Handler {
 	mux := httpx.NewRouter()
 	mux.HandleFunc("GET /health", httpx.HealthHandler("executor"))
 	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
-	mux.Handle("POST /api/v1/apply", protect(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(h.Apply))))
+	if cfg.AllowLegacyApply {
+		mux.Handle("POST /api/v1/apply", protect(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(h.Apply))))
+	} else {
+		mux.Handle("POST /api/v1/apply", protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			httpx.WriteError(w, 410, "legacy apply is disabled; create an execution job")
+		})))
+	}
 	return mux
 }

@@ -1,0 +1,23 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { proxyAPI } from "./server-proxy.ts"
+test("API proxy uses runtime origin and preserves OIDC cookies, redirects and request ID",async()=>{
+ const req=new Request("http://frontend.test/api/v1/auth/oidc/login",{headers:{Cookie:"helmsman_oidc=state",Authorization:"Bearer fixture"}})
+ let seen
+ const response=await proxyAPI(req,["auth","oidc","login"],{backend:"http://internal.test:8000",fetcher:async(url,init)=>{seen={url:String(url),init};return new Response(null,{status:302,headers:{Location:"https://idp.test/login","Set-Cookie":"helmsman_oidc=state; HttpOnly; SameSite=Lax"}})}})
+ assert.equal(seen.url,"http://internal.test:8000/api/v1/auth/oidc/login");assert.equal(seen.init.redirect,"manual");assert.equal(seen.init.headers.get("Cookie"),"helmsman_oidc=state")
+ assert.equal(response.status,302);assert.equal(response.headers.get("Location"),"https://idp.test/login");assert.match(response.headers.get("Set-Cookie"),/HttpOnly/);assert.ok(response.headers.get("X-Request-ID"))
+})
+test("API proxy bounds chunked uploads before forwarding and rejects escaping paths",async()=>{
+ let calls=0;const fetcher=async()=>{calls++;return new Response("ok")}
+ const oversized=new Request("http://frontend.test/api/v1/projects",{method:"POST",body:new ReadableStream({start(c){c.enqueue(new Uint8Array(8));c.close()}}),duplex:"half"})
+ assert.equal((await proxyAPI(oversized,["projects"],{maxBytes:4,fetcher})).status,413);assert.equal(calls,0)
+ assert.equal((await proxyAPI(new Request("http://frontend.test"),["..","internal"],{fetcher})).status,400);assert.equal(calls,0)
+})
+test("SSE and artifact downloads stay streamed with their checksum and cursor",async()=>{
+ let controller
+ const source=new ReadableStream({start(c){controller=c;c.enqueue(new TextEncoder().encode("data: first\n\n"))}})
+ const response=await proxyAPI(new Request("http://frontend.test",{headers:{"Last-Event-ID":"7"}}),["jobs","id","events"],{fetcher:async(_,init)=>{assert.equal(init.headers.get("Last-Event-ID"),"7");return new Response(source,{headers:{"Content-Type":"text/event-stream","X-Artifact-SHA256":"checksum"}})}})
+ assert.equal(response.headers.get("Content-Type"),"text/event-stream");assert.equal(response.headers.get("X-Artifact-SHA256"),"checksum")
+ const reader=response.body.getReader();assert.equal(new TextDecoder().decode((await reader.read()).value),"data: first\n\n");controller.close();assert.equal((await reader.read()).done,true)
+})

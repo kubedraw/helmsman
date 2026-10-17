@@ -61,7 +61,17 @@ install_external_etcd_client() {
   install -m 0644 "$source/client.crt" /etc/kubernetes/pki/apiserver-etcd-client.crt
   install -m 0600 "$source/client.key" /etc/kubernetes/pki/apiserver-etcd-client.key
 }
-download_file() { curl --connect-timeout 15 --retry 3 --fail --show-error --silent --location --proto '=https' --tlsv1.2 "$1" --output "$2"; }
+download_file() {
+  local temporary
+  temporary="$(mktemp "$2.part.XXXXXX")"
+  if curl --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 1 --retry-all-errors --retry-max-time 900 --fail --show-error --silent --location --proto '=https' --proto-redir '=https' --tlsv1.2 "$1" --output "$temporary"; then
+    mv -f -- "$temporary" "$2"
+  else
+    local status=$?
+    rm -f -- "$temporary"
+    return "$status"
+  fi
+}
 
 require_empty_directory() {
   local directory="$1"

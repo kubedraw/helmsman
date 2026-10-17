@@ -10,8 +10,12 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/middleware"
+	"github.com/kubedraw/helmsman/backend/shared/permissions"
 	"github.com/lib/pq"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var ErrNotFound = errors.New("job or project not found")
@@ -26,14 +30,14 @@ type Claimed struct {
 	Timeout time.Duration
 }
 
-const columns = "id,project_id,user_id,mode,status,graph_revision,topology,topology_hash,created_at,started_at,completed_at,cancel_requested,error,result_code"
+const columns = "id,project_id,user_id,mode,status,graph_revision,topology,topology_hash,created_at,started_at,completed_at,cancel_requested,error,result_code,team_id,phase,deadline_at"
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (api.Job, error) {
 	var j api.Job
 	var graph []byte
-	err := row.Scan(&j.ID, &j.ProjectID, &j.UserID, &j.Mode, &j.Status, &j.GraphRevision, &graph, &j.TopologyHash, &j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.CancelRequested, &j.Error, &j.ResultCode)
+	err := row.Scan(&j.ID, &j.ProjectID, &j.UserID, &j.Mode, &j.Status, &j.GraphRevision, &graph, &j.TopologyHash, &j.CreatedAt, &j.StartedAt, &j.CompletedAt, &j.CancelRequested, &j.Error, &j.ResultCode, &j.TeamID, &j.Phase, &j.DeadlineAt)
 	j.Topology = json.RawMessage(graph)
 	return j, err
 }
@@ -48,7 +52,8 @@ func (s *Store) Create(ctx context.Context, user, project string, revision int64
 	}
 	var graph []byte
 	var actual int64
-	err = tx.QueryRowContext(ctx, "SELECT topology,revision FROM projects WHERE id=$1 AND user_id=$2 FOR UPDATE", project, user).Scan(&graph, &actual)
+	var team *string
+	err = tx.QueryRowContext(ctx, "SELECT p.topology,p.revision,p.team_id FROM projects p WHERE p.id=$1 AND "+permissions.Predicate("p", "$2", true)+" FOR UPDATE", project, user).Scan(&graph, &actual, &team)
 	if errors.Is(err, sql.ErrNoRows) {
 		return api.Job{}, ErrNotFound
 	}
@@ -70,8 +75,8 @@ func (s *Store) Create(ctx context.Context, user, project string, revision int64
 	}
 	id := uuid.NewString()
 	hash := fmt.Sprintf("%x", sha256.Sum256(graph))
-	j, err := scan(tx.QueryRowContext(ctx, `INSERT INTO jobs(id,project_id,user_id,mode,status,graph_revision,topology,topology_hash,timeout_seconds)
- VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8) RETURNING `+columns, id, project, user, mode, revision, graph, hash, seconds))
+	j, err := scan(tx.QueryRowContext(ctx, `INSERT INTO jobs(id,project_id,user_id,mode,status,graph_revision,topology,topology_hash,timeout_seconds,team_id,api_token_id)
+ VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8,$9,NULLIF($10,'')::uuid) RETURNING `+columns, id, project, user, mode, revision, graph, hash, seconds, team, middleware.APITokenID(ctx)))
 	if err != nil {
 		var p *pq.Error
 		if errors.As(err, &p) && p.Code == "23505" {
@@ -85,14 +90,17 @@ func (s *Store) Create(ctx context.Context, user, project string, revision int64
 	return j, tx.Commit()
 }
 func (s *Store) Get(ctx context.Context, id, user string) (api.Job, error) {
-	j, err := scan(s.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM jobs WHERE id=$1 AND user_id=$2", id, user))
+	if err := s.CheckCredential(ctx); err != nil {
+		return api.Job{}, err
+	}
+	j, err := scan(s.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM jobs WHERE id=$1 AND "+permissions.Predicate("jobs", "$2", false), id, user))
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
 	return j, err
 }
 func (s *Store) List(ctx context.Context, user, project string) ([]api.Job, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+columns+" FROM jobs WHERE user_id=$1 AND ($2='' OR project_id::text=$2) ORDER BY created_at DESC,id DESC LIMIT 100", user, project)
+	rows, err := s.DB.QueryContext(ctx, "SELECT "+columns+" FROM jobs WHERE "+permissions.Predicate("jobs", "$1", false)+" AND ($2='' OR project_id::text=$2) ORDER BY created_at DESC,id DESC LIMIT 100", user, project)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +121,7 @@ func (s *Store) Cancel(ctx context.Context, id, user string) (api.Job, error) {
 		return api.Job{}, err
 	}
 	defer tx.Rollback()
-	j, err := scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM jobs WHERE id=$1 AND user_id=$2 FOR UPDATE", id, user))
+	j, err := scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM jobs WHERE id=$1 AND "+permissions.Predicate("jobs", "$2", true)+" FOR UPDATE", id, user))
 	if errors.Is(err, sql.ErrNoRows) {
 		return j, ErrNotFound
 	}
@@ -154,14 +162,14 @@ func (s *Store) Claim(ctx context.Context, mode string) (*Claimed, error) {
 	runner := uuid.NewString()
 	var id string
 	var seconds int
-	err = tx.QueryRowContext(ctx, "SELECT id,timeout_seconds FROM jobs WHERE status='queued' AND mode=$1 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1", mode).Scan(&id, &seconds)
+	err = tx.QueryRowContext(ctx, "SELECT id,timeout_seconds FROM jobs WHERE status='queued' AND ((mode=$1 AND ($1<>'execution' OR phase='execute')) OR ($1='planning' AND phase='plan')) AND (api_token_id IS NULL OR EXISTS(SELECT 1 FROM api_tokens t WHERE t.id=jobs.api_token_id AND t.revoked_at IS NULL AND t.expires_at>now())) AND "+permissions.Predicate("jobs", "jobs.user_id", true)+" ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1", mode).Scan(&id, &seconds)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE jobs SET status='running',started_at=now(),runner_id=$2,lease_until=now()+interval '30 seconds' WHERE id=$1", id, runner)
+	_, err = tx.ExecContext(ctx, "UPDATE jobs SET status='running',started_at=COALESCE(started_at,now()),deadline_at=COALESCE(deadline_at,now()+make_interval(secs=>timeout_seconds)),runner_id=$2,lease_until=now()+interval '30 seconds' WHERE id=$1", id, runner)
 	if err != nil {
 		return nil, err
 	}
@@ -172,19 +180,34 @@ func (s *Store) Claim(ctx context.Context, mode string) (*Claimed, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Claimed{Job: j, Runner: runner, Timeout: time.Duration(seconds) * time.Second}, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	remaining, err := s.Remaining(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &Claimed{Job: j, Runner: runner, Timeout: remaining}, nil
 }
 func (s *Store) Heartbeat(ctx context.Context, c *Claimed) (bool, error) {
 	var cancel bool
-	err := s.DB.QueryRowContext(ctx, "UPDATE jobs SET lease_until=now()+interval '30 seconds' WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() RETURNING cancel_requested", c.Job.ID, c.Runner).Scan(&cancel)
+	err := s.DB.QueryRowContext(ctx, "UPDATE jobs SET lease_until=now()+interval '30 seconds',cancel_requested=cancel_requested OR NOT("+permissions.Predicate("jobs", "$3", true)+") OR (api_token_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM api_tokens t WHERE t.id=jobs.api_token_id AND t.revoked_at IS NULL AND t.expires_at>now())) WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() RETURNING cancel_requested", c.Job.ID, c.Runner, c.Job.UserID).Scan(&cancel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrLeaseLost
+	}
+	if err == nil {
+		err = s.refreshHosts(ctx, c)
 	}
 	return cancel, err
 }
 func (s *Store) Emit(ctx context.Context, c *Claimed, kind, message, step, status string) error {
+	message = strings.ToValidUTF8(message, "�")
 	if len(message) > 16<<10 {
-		message = message[:16<<10]
+		n := 16 << 10
+		for n > 0 && !utf8.RuneStart(message[n]) {
+			n--
+		}
+		message = message[:n]
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -199,6 +222,19 @@ func (s *Store) Emit(ctx context.Context, c *Claimed, kind, message, step, statu
 	if err != nil {
 		return err
 	}
+	if kind == "log" {
+		result, e := tx.ExecContext(ctx, "UPDATE jobs SET log_bytes=log_bytes+$2 WHERE id=$1 AND log_bytes+$2<=8388608", id, len(message))
+		if e != nil {
+			return e
+		}
+		n, e := result.RowsAffected()
+		if e != nil {
+			return e
+		}
+		if n == 0 {
+			return ErrLogLimit
+		}
+	}
 	if err = event(ctx, tx, id, kind, message, step, status); err != nil {
 		return err
 	}
@@ -211,7 +247,7 @@ func (s *Store) Finish(ctx context.Context, c *Claimed, status, code, message st
 	}
 	defer tx.Rollback()
 	var actual string
-	err = tx.QueryRowContext(ctx, "UPDATE jobs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE $3 END,result_code=CASE WHEN cancel_requested THEN 'cancelled' ELSE $4 END,error=$5,completed_at=now(),lease_until=NULL WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() RETURNING status", c.Job.ID, c.Runner, status, code, message).Scan(&actual)
+	err = tx.QueryRowContext(ctx, "UPDATE jobs SET status=CASE WHEN cancel_requested AND NOT(mode='execution' AND phase='execute' AND $3='interrupted') THEN 'cancelled' ELSE $3 END,result_code=CASE WHEN cancel_requested AND NOT(mode='execution' AND phase='execute' AND $3='interrupted') THEN 'cancelled' ELSE $4 END,error=$5,completed_at=now(),lease_until=NULL WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() RETURNING status", c.Job.ID, c.Runner, status, code, message).Scan(&actual)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrLeaseLost
 	}
@@ -229,7 +265,7 @@ func (s *Store) Recover(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, "UPDATE jobs SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'interrupted' END,result_code='runner_lost',error='Worker lease expired; no commands were automatically retried',completed_at=now(),lease_until=NULL WHERE status='running' AND lease_until<now() RETURNING id,status")
+	rows, err := tx.QueryContext(ctx, "UPDATE jobs SET status=CASE WHEN cancel_requested AND NOT(mode='execution' AND phase='execute') THEN 'cancelled' ELSE 'interrupted' END,result_code='runner_lost',error='Worker lease expired; no commands were automatically retried',completed_at=now(),lease_until=NULL WHERE status='running' AND lease_until<now() RETURNING id,status")
 	if err != nil {
 		return err
 	}
@@ -253,13 +289,16 @@ func (s *Store) Recover(ctx context.Context) error {
 			return err
 		}
 	}
+	if _, err = tx.ExecContext(ctx, "WITH affected AS (UPDATE jobs SET status='cancelled',cancel_requested=true,result_code='authorization_revoked',completed_at=now(),next_sequence=next_sequence+1 WHERE status='queued' AND (NOT "+permissions.Predicate("jobs", "jobs.user_id", true)+" OR (api_token_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM api_tokens t WHERE t.id=jobs.api_token_id AND t.revoked_at IS NULL AND t.expires_at>now()))) RETURNING id,next_sequence) INSERT INTO job_events(job_id,sequence,kind,message,status) SELECT id,next_sequence,'status','Run permission revoked','cancelled' FROM affected"); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 func (s *Store) Events(ctx context.Context, id, user string, after int64) ([]api.JobEvent, error) {
 	if _, err := s.Get(ctx, id, user); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT sequence,kind,message,step_id,status,created_at FROM job_events WHERE job_id=$1 AND sequence>$2 ORDER BY sequence LIMIT 200", id, after)
+	rows, err := s.DB.QueryContext(ctx, "SELECT e.sequence,e.kind,e.message,e.step_id,e.status,e.created_at FROM job_events e JOIN jobs j ON j.id=e.job_id WHERE e.job_id=$1 AND e.sequence>$2 AND "+permissions.Predicate("j", "$3", false)+" ORDER BY e.sequence LIMIT 200", id, after, user)
 	if err != nil {
 		return nil, err
 	}
@@ -273,4 +312,20 @@ func (s *Store) Events(ctx context.Context, id, user string, after int64) ([]api
 		items = append(items, v)
 	}
 	return items, rows.Err()
+}
+
+func (s *Store) CheckCredential(ctx context.Context) error {
+	id := middleware.APITokenID(ctx)
+	if id == "" {
+		return nil
+	}
+	var active bool
+	e := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM api_tokens WHERE id=$1 AND revoked_at IS NULL AND expires_at>now())", id).Scan(&active)
+	if e != nil {
+		return e
+	}
+	if !active {
+		return ErrNotFound
+	}
+	return nil
 }

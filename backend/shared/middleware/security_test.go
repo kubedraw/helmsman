@@ -197,3 +197,36 @@ func TestAuthSpecificLimitAndRequestID(t *testing.T) {
 		t.Fatal("auth-specific limit blocked other routes")
 	}
 }
+
+func TestLoginBurstDoesNotBlockCredentialManagement(t *testing.T) {
+	cfg := &config.Config{HTTPMaxBodyBytes: 1024, HTTPRatePerMinute: 120, HTTPRateBurst: 30}
+	endpoint := Stack(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	send := func(method, path string) int {
+		r := httptest.NewRequest(method, path, nil)
+		r.RemoteAddr = "192.0.2.2:3000"
+		w := httptest.NewRecorder()
+		endpoint.ServeHTTP(w, r)
+		return w.Code
+	}
+	for range 5 {
+		if send("POST", "/api/v1/auth/login") != 204 {
+			t.Fatal("initial login blocked")
+		}
+	}
+	if send("POST", "/api/v1/auth/register") != 429 {
+		t.Fatal("password endpoints do not share brute-force limit")
+	}
+	for _, request := range []struct{ method, path string }{
+		{"GET", "/api/v1/auth/providers"}, {"GET", "/api/v1/auth/tokens"}, {"POST", "/api/v1/auth/tokens"},
+		{"DELETE", "/api/v1/auth/tokens/id"}, {"POST", "/internal/api-tokens/resolve"},
+	} {
+		if got := send(request.method, request.path); got != 204 {
+			t.Fatalf("%s %s blocked by login attempts: %d", request.method, request.path, got)
+		}
+	}
+	for _, path := range []string{"/api/v1/auth/oidc/login", "/api/v1/auth/oidc/callback"} {
+		if send("GET", path) != 429 {
+			t.Fatal("SSO endpoint bypassed brute-force limiter")
+		}
+	}
+}

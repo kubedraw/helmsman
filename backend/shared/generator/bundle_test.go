@@ -20,7 +20,7 @@ import (
 
 func graphFixture(t *testing.T, name string) api.Topology {
 	t.Helper()
-	body, err := os.ReadFile("../../shared/topology/testdata/" + name + ".json")
+	body, err := os.ReadFile("../topology/testdata/" + name + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}

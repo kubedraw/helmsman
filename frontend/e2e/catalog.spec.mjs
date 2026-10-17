@@ -13,6 +13,7 @@ async function setup(page, catalog = structuredClone(baseCatalog), failFirst = f
   })
   let calls = 0
   await page.route("**/api/v1/**", async (route) => {
+    if (new URL(route.request().url()).pathname === "/api/v1/execution/capabilities") return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({enabled:false})})
     if (route.request().url().endsWith("/api/v1/analyze")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(analysisResponse(route.request().postDataJSON().topology)) })
     if (!route.request().url().endsWith("/api/v1/catalog")) throw new Error("Unexpected API request")
     calls++
