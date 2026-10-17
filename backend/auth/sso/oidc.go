@@ -174,7 +174,7 @@ func (h *Handler) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, 401, "unverified identity")
 		return
 	}
-	uid, email, role, e := h.Identity(ctx, id.Subject, claims.Email)
+	uid, email, role, version, e := h.Identity(ctx, id.Subject, claims.Email)
 	if errors.Is(e, ErrEmailCollision) {
 		httpx.WriteError(w, 409, "email belongs to another account; administrator must resolve identities")
 		return
@@ -183,7 +183,7 @@ func (h *Handler) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, 503, "authentication unavailable")
 		return
 	}
-	token, e := auth.IssueToken(h.Config.JWTSecret, h.Config.JWTIssuer, h.Config.JWTAudience, uid, email, role, h.Config.JWTExpiry)
+	token, e := auth.IssueToken(h.Config.JWTSecret, h.Config.JWTIssuer, h.Config.JWTAudience, uid, email, role, h.Config.JWTExpiry, version)
 	if e != nil {
 		httpx.WriteError(w, 503, "authentication unavailable")
 		return
@@ -193,42 +193,43 @@ func (h *Handler) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 
 var ErrEmailCollision = errors.New("identity email collision")
 
-func (h *Handler) Identity(ctx context.Context, subject, email string) (string, string, string, error) {
+func (h *Handler) Identity(ctx context.Context, subject, email string) (string, string, string, int64, error) {
 	tx, e := h.DB.BeginTx(ctx, nil)
 	if e != nil {
-		return "", "", "", e
+		return "", "", "", 0, e
 	}
 	defer cleanup.Rollback(tx)
 	_, e = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", h.Issuer+"\n"+subject)
 	if e != nil {
-		return "", "", "", e
+		return "", "", "", 0, e
 	}
 	var uid, storedEmail, role string
-	e = tx.QueryRowContext(ctx, "SELECT u.id,u.email,u.role FROM oidc_identities i JOIN users u ON u.id=i.user_id WHERE issuer=$1 AND subject=$2", h.Issuer, subject).Scan(&uid, &storedEmail, &role)
+	var version int64
+	e = tx.QueryRowContext(ctx, "SELECT u.id,u.email,u.role,u.session_version FROM oidc_identities i JOIN users u ON u.id=i.user_id WHERE issuer=$1 AND subject=$2", h.Issuer, subject).Scan(&uid, &storedEmail, &role, &version)
 	if e == nil {
 		e = tx.Commit()
-		return uid, storedEmail, role, e
+		return uid, storedEmail, role, version, e
 	}
 	if !errors.Is(e, sql.ErrNoRows) {
-		return "", "", "", e
+		return "", "", "", 0, e
 	}
 	uid = uuid.NewString()
 	res, e := tx.ExecContext(ctx, "INSERT INTO users(id,email,password,role) VALUES($1,$2,'!oidc-only','viewer') ON CONFLICT(email) DO NOTHING", uid, email)
 	if e != nil {
-		return "", "", "", e
+		return "", "", "", 0, e
 	}
 	n, e := res.RowsAffected()
 	if e != nil {
-		return "", "", "", e
+		return "", "", "", 0, e
 	}
 	if n == 0 {
-		return "", "", "", ErrEmailCollision
+		return "", "", "", 0, ErrEmailCollision
 	}
 	_, e = tx.ExecContext(ctx, "INSERT INTO oidc_identities(issuer,subject,user_id) VALUES($1,$2,$3)", h.Issuer, subject, uid)
 	if e != nil {
-		return "", "", "", e
+		return "", "", "", 0, e
 	}
-	return uid, email, "viewer", tx.Commit()
+	return uid, email, "viewer", 1, tx.Commit()
 }
 func Routes(mux *httpx.Router, h *Handler) {
 	mux.HandleFunc("GET /api/v1/auth/providers", func(w http.ResponseWriter, r *http.Request) {

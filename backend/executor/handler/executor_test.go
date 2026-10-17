@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"github.com/kubedraw/helmsman/backend/shared/authtest"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ const testSecret = "test-only-secret-012345678901234567890123456789"
 const validApply = `{"host":"127.0.0.1","port":22,"user":"operator","key":"private-key-placeholder","command":"true"}`
 
 func TestDirectExecutorAccessAndValidation(t *testing.T) {
+	authtest.SessionResolver(t, "test-only-secret-012345678901234567890123456789", "auth", "helmsman")
 	calls := 0
 	h := NewExecutorHandler(nil)
 	h.execute = func(ctx context.Context, req ApplyRequest) (string, string, error) {
@@ -42,7 +44,7 @@ func TestDirectExecutorAccessAndValidation(t *testing.T) {
 		t.Run(tc.role+tc.body, func(t *testing.T) {
 			r := httptest.NewRequest("POST", "/api/v1/apply", strings.NewReader(tc.body))
 			if tc.role != "" {
-				token, err := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", tc.role, time.Hour)
+				token, err := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", tc.role, time.Hour, 1)
 				if err != nil {
 					t.Fatal(err)
 				}

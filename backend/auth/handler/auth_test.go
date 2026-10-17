@@ -62,6 +62,7 @@ func TestRegistrationAndLogin(t *testing.T) {
 	}
 	for _, role := range []string{"viewer", "editor", "admin", "unknown"} {
 		repo.user.Role = role
+		repo.user.SessionVersion++
 		w = httptest.NewRecorder()
 		h.Login(w, httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":"u@example.com","password":"long-password"}`)))
 		if role == "unknown" {
@@ -80,7 +81,7 @@ func TestRegistrationAndLogin(t *testing.T) {
 			t.Fatal(err)
 		}
 		c, err := sharedauth.ParseToken(result.Token, testSecret, "auth", "helmsman")
-		if err != nil || c.UserID != repo.user.ID || c.Role != role {
+		if err != nil || c.UserID != repo.user.ID || c.Role != role || c.SessionVersion != repo.user.SessionVersion {
 			t.Fatalf("invalid issued token: %v", err)
 		}
 	}

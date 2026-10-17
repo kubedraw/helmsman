@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/envconfig"
 	"io"
@@ -67,14 +68,20 @@ func TokenHash(raw string) string {
 	return base64.RawURLEncoding.EncodeToString(v[:])
 }
 func ServiceProof(raw, secret string) (string, error) {
+	return CredentialProof(raw, secret, "helmsman-api-token-resolver")
+}
+func CredentialProof(raw, secret, audience string) (string, error) {
 	now := time.Now()
-	claims := jwt.RegisteredClaims{Issuer: "helmsman-services", Subject: TokenHash(raw), Audience: jwt.ClaimStrings{"helmsman-api-token-resolver"}, ExpiresAt: jwt.NewNumericDate(now.Add(10 * time.Second)), IssuedAt: jwt.NewNumericDate(now)}
+	claims := jwt.RegisteredClaims{ID: uuid.NewString(), Issuer: "helmsman-services", Subject: TokenHash(raw), Audience: jwt.ClaimStrings{audience}, ExpiresAt: jwt.NewNumericDate(now.Add(10 * time.Second)), IssuedAt: jwt.NewNumericDate(now)}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 }
 func VerifyServiceProof(raw, proof, secret string) error {
+	return VerifyCredentialProof(raw, proof, secret, "helmsman-api-token-resolver")
+}
+func VerifyCredentialProof(raw, proof, secret, audience string) error {
 	c := &jwt.RegisteredClaims{}
-	t, e := jwt.ParseWithClaims(proof, c, func(*jwt.Token) (any, error) { return []byte(secret), nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithIssuedAt(), jwt.WithIssuer("helmsman-services"), jwt.WithAudience("helmsman-api-token-resolver"))
-	if e != nil || !t.Valid || c.Subject != TokenHash(raw) || c.IssuedAt == nil || c.ExpiresAt == nil || c.ExpiresAt.Sub(c.IssuedAt.Time) > 10*time.Second {
+	t, e := jwt.ParseWithClaims(proof, c, func(*jwt.Token) (any, error) { return []byte(secret), nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithIssuedAt(), jwt.WithIssuer("helmsman-services"), jwt.WithAudience(audience))
+	if e != nil || !t.Valid || c.Subject != TokenHash(raw) || c.IssuedAt == nil || c.ExpiresAt == nil || !c.ExpiresAt.After(c.IssuedAt.Time) || c.ExpiresAt.Sub(c.IssuedAt.Time) > 10*time.Second {
 		return errors.New("invalid service proof")
 	}
 	return nil

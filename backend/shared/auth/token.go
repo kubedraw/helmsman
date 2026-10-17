@@ -17,11 +17,12 @@ const (
 )
 
 type Claims struct {
-	APITokenID string   `json:"api_token_id,omitempty"`
-	Scopes     []string `json:"scopes,omitempty"`
-	UserID     string   `json:"user_id"`
-	Email      string   `json:"email"`
-	Role       string   `json:"role"`
+	SessionVersion int64    `json:"session_version,omitempty"`
+	APITokenID     string   `json:"api_token_id,omitempty"`
+	Scopes         []string `json:"scopes,omitempty"`
+	UserID         string   `json:"user_id"`
+	Email          string   `json:"email"`
+	Role           string   `json:"role"`
 	jwt.RegisteredClaims
 }
 
@@ -36,7 +37,7 @@ func ValidateSecret(secret string) error {
 	return nil
 }
 
-func IssueToken(secret, issuer, audience, userID, email, role string, expiry time.Duration) (string, error) {
+func IssueToken(secret, issuer, audience, userID, email, role string, expiry time.Duration, sessionVersion int64) (string, error) {
 	if err := ValidateSecret(secret); err != nil {
 		return "", err
 	}
@@ -44,12 +45,12 @@ func IssueToken(secret, issuer, audience, userID, email, role string, expiry tim
 		return "", fmt.Errorf("invalid token configuration")
 	}
 	id, err := uuid.Parse(userID)
-	if err != nil || id == uuid.Nil || !ValidRole(role) || email == "" {
+	if err != nil || id == uuid.Nil || !ValidRole(role) || email == "" || sessionVersion < 1 {
 		return "", fmt.Errorf("invalid user claims")
 	}
 	now := time.Now()
 	claims := Claims{
-		UserID: userID, Email: email, Role: role,
+		UserID: userID, Email: email, Role: role, SessionVersion: sessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer: issuer, Subject: userID, Audience: jwt.ClaimStrings{audience},
 			ExpiresAt: jwt.NewNumericDate(now.Add(expiry)), IssuedAt: jwt.NewNumericDate(now),
@@ -77,7 +78,8 @@ func ParseToken(raw, secret, issuer, audience string) (*Claims, error) {
 	id, err := uuid.Parse(claims.UserID)
 	if err != nil || id == uuid.Nil || claims.Subject != claims.UserID ||
 		!ValidRole(claims.Role) || claims.Email == "" || claims.IssuedAt == nil ||
-		claims.ExpiresAt == nil || !claims.ExpiresAt.After(claims.IssuedAt.Time) {
+		claims.ExpiresAt == nil || !claims.ExpiresAt.After(claims.IssuedAt.Time) ||
+		(claims.APITokenID == "" && claims.SessionVersion < 1) {
 		return nil, fmt.Errorf("invalid token claims")
 	}
 	return claims, nil

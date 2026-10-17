@@ -11,12 +11,13 @@ import (
 var ErrEmailExists = errors.New("email already exists")
 
 type User struct {
-	ID        string    `json:"id"`
-	Email     string    `json:"email"`
-	Password  string    `json:"-"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	SessionVersion int64     `json:"-"`
+	ID             string    `json:"id"`
+	Email          string    `json:"email"`
+	Password       string    `json:"-"`
+	Role           string    `json:"role"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type UserRepository interface {
@@ -58,7 +59,7 @@ func (r *userRepository) Create(user *User) error {
 }
 
 func (r *userRepository) GetByEmail(email string) (*User, error) {
-	query := `SELECT id, email, password, role, created_at, updated_at FROM users WHERE email = $1`
+	query := `SELECT id, email, password, role, created_at, updated_at, session_version FROM users WHERE email = $1`
 	var u User
 	err := r.db.QueryRow(query, email).Scan(
 		&u.ID,
@@ -67,6 +68,7 @@ func (r *userRepository) GetByEmail(email string) (*User, error) {
 		&u.Role,
 		&u.CreatedAt,
 		&u.UpdatedAt,
+		&u.SessionVersion,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -75,7 +77,7 @@ func (r *userRepository) GetByEmail(email string) (*User, error) {
 }
 
 func (r *userRepository) GetByID(id string) (*User, error) {
-	query := `SELECT id, email, password, role, created_at, updated_at FROM users WHERE id = $1`
+	query := `SELECT id, email, password, role, created_at, updated_at, session_version FROM users WHERE id = $1`
 	var u User
 	err := r.db.QueryRow(query, id).Scan(
 		&u.ID,
@@ -84,6 +86,7 @@ func (r *userRepository) GetByID(id string) (*User, error) {
 		&u.Role,
 		&u.CreatedAt,
 		&u.UpdatedAt,
+		&u.SessionVersion,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
