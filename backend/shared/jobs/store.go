@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/shared/permissions"
 	"github.com/lib/pq"
@@ -46,7 +47,7 @@ func (s *Store) Create(ctx context.Context, user, project string, revision int64
 	if err != nil {
 		return api.Job{}, err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user); err != nil {
 		return api.Job{}, err
 	}
@@ -104,7 +105,7 @@ func (s *Store) List(ctx context.Context, user, project string) ([]api.Job, erro
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	result := []api.Job{}
 	for rows.Next() {
 		j, e := scan(rows)
@@ -120,7 +121,7 @@ func (s *Store) Cancel(ctx context.Context, id, user string) (api.Job, error) {
 	if err != nil {
 		return api.Job{}, err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	j, err := scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM jobs WHERE id=$1 AND "+permissions.Predicate("jobs", "$2", true)+" FOR UPDATE", id, user))
 	if errors.Is(err, sql.ErrNoRows) {
 		return j, ErrNotFound
@@ -158,7 +159,7 @@ func (s *Store) Claim(ctx context.Context, mode string) (*Claimed, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	runner := uuid.NewString()
 	var id string
 	var seconds int
@@ -213,7 +214,7 @@ func (s *Store) Emit(ctx context.Context, c *Claimed, kind, message, step, statu
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	var id string
 	err = tx.QueryRowContext(ctx, "SELECT id FROM jobs WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() FOR UPDATE", c.Job.ID, c.Runner).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -245,7 +246,7 @@ func (s *Store) Finish(ctx context.Context, c *Claimed, status, code, message st
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	var actual string
 	err = tx.QueryRowContext(ctx, "UPDATE jobs SET status=CASE WHEN cancel_requested AND NOT(mode='execution' AND phase='execute' AND $3='interrupted') THEN 'cancelled' ELSE $3 END,result_code=CASE WHEN cancel_requested AND NOT(mode='execution' AND phase='execute' AND $3='interrupted') THEN 'cancelled' ELSE $4 END,error=$5,completed_at=now(),lease_until=NULL WHERE id=$1 AND runner_id=$2 AND status='running' AND lease_until>now() RETURNING status", c.Job.ID, c.Runner, status, code, message).Scan(&actual)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -264,7 +265,7 @@ func (s *Store) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	rows, err := tx.QueryContext(ctx, "UPDATE jobs SET status=CASE WHEN cancel_requested AND NOT(mode='execution' AND phase='execute') THEN 'cancelled' ELSE 'interrupted' END,result_code='runner_lost',error='Worker lease expired; no commands were automatically retried',completed_at=now(),lease_until=NULL WHERE status='running' AND lease_until<now() RETURNING id,status")
 	if err != nil {
 		return err
@@ -274,13 +275,15 @@ func (s *Store) Recover(ctx context.Context) error {
 	for rows.Next() {
 		var v item
 		if err = rows.Scan(&v.id, &v.status); err != nil {
-			rows.Close()
+			cleanup.Close(rows)
 			return err
 		}
 		items = append(items, v)
 	}
 	err = rows.Err()
-	rows.Close()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return err
 	}
@@ -302,7 +305,7 @@ func (s *Store) Events(ctx context.Context, id, user string, after int64) ([]api
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	items := []api.JobEvent{}
 	for rows.Next() {
 		var v api.JobEvent

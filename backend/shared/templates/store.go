@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/lib/pq"
 )
 
@@ -38,7 +39,7 @@ func (s *Store) List(ctx context.Context, user string) ([]api.SavedTemplate, err
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	result := []api.SavedTemplate{}
 	for rows.Next() {
 		t, e := scan(rows, false)
@@ -68,7 +69,7 @@ func (s *Store) Save(ctx context.Context, id, user string, req api.SaveTemplateR
 	if err != nil {
 		return api.SavedTemplate{}, err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	var t api.SavedTemplate
 	if id == "" {
 		if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,1))", user); err != nil {

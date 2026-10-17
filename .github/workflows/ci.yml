@@ -1,60 +1,20 @@
 name: CI
-
 on:
   push:
     branches: [main, develop]
   pull_request:
-
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: helmsman
-          POSTGRES_PASSWORD: integration-test-password
-          POSTGRES_DB: helmsman_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U helmsman -d helmsman_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      HELMSMAN_TEST_DATABASE_URL: postgres://helmsman:integration-test-password@localhost:5432/helmsman_test?sslmode=disable
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.2'
-          cache-dependency-path: backend/**/go.sum
-      - name: Check generated Go API types
-        run: |
-          cd backend/shared
-          go generate ./api
-          git diff --exit-code -- api/types.gen.go
-      - name: Check Go conventions
-        run: cd backend/shared && go run ./cmd/check-conventions ../..
-      - name: Build all services
-        run: bash scripts/check-backend.sh build
-      - name: Run tests
-        run: bash scripts/check-backend.sh test
-      - name: Build and test CLI
-        run: |
-          cd cli
-          go build ./...
-          go test ./...
-          go vet ./...
-      - name: Vet all services
-        run: bash scripts/check-backend.sh vet
-
+  go:
+    uses: ./.github/workflows/go-ci.yml
+    with:
+      integration: true
+      secret-scan: true
+      block-on-vulnerabilities: true
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -63,13 +23,13 @@ jobs:
         working-directory: frontend
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '24'
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
           version: 11.20.0
       - name: Install dependencies
@@ -105,7 +65,7 @@ jobs:
           - backend/shared/Dockerfile.migrate
           - frontend/Dockerfile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Validate Compose runtime configuration
         run: node scripts/check-containers.mjs
       - name: Build nonroot image
@@ -115,17 +75,13 @@ jobs:
   deployments:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with: {node-version: "24"}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with: {version: 11.20.0}
       - name: Install YAML parser from locked frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
-      - name: Test dependency update configuration
-        run: node --test scripts/check-dependencies.test.mjs
-      - name: Check dependency coverage and grouping
-        run: node scripts/check-dependencies.mjs
       - name: Test Helm installer checksum verification
         run: node --test scripts/helm-install.test.mjs
       - name: Install verified Helm
@@ -147,10 +103,58 @@ jobs:
       run:
         working-directory: deployments/terraform/proxmox
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with: {terraform_version: "1.16.5"}
       - run: terraform init -backend=false -lockfile=readonly
       - run: terraform fmt -check -recursive
       - run: terraform validate
       - run: terraform test
+
+  dependency-configuration:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with: {node-version: "24"}
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with: {version: 11.20.0}
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: node --test scripts/check-dependencies.test.mjs
+      - run: node scripts/check-dependencies.mjs
+
+      - run: node --test scripts/test-go.test.mjs scripts/check-workflows.test.mjs
+      - run: node scripts/check-workflows.mjs
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with: {go-version: "1.27.2"}
+      - name: Validate GitHub Actions workflows
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          actionlint
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [go, frontend, containers, deployments, terraform, dependency-configuration]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {service: auth, dockerfile: backend/auth/Dockerfile}
+          - {service: storage, dockerfile: backend/storage/Dockerfile}
+          - {service: topology, dockerfile: backend/topology/Dockerfile}
+          - {service: provisioner, dockerfile: backend/provisioner/Dockerfile}
+          - {service: executor, dockerfile: backend/executor/Dockerfile}
+          - {service: catalog, dockerfile: backend/catalog/Dockerfile}
+          - {service: api-gateway, dockerfile: backend/api-gateway/Dockerfile}
+          - {service: migrate, dockerfile: backend/shared/Dockerfile.migrate}
+          - {service: frontend, dockerfile: frontend/Dockerfile}
+    uses: ./.github/workflows/docker-publish.yml
+    with:
+      context: .
+      dockerfile: ${{ matrix.dockerfile }}
+      image-name: ${{ github.repository }}-${{ matrix.service }}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/permissions"
 	"sort"
 	"time"
@@ -43,7 +44,7 @@ func (s *Store) SaveTasks(ctx context.Context, c *Claimed, steps []api.Generatio
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if e = s.fence(ctx, tx, c, false); e != nil {
 		return e
 	}
@@ -91,7 +92,7 @@ func (s *Store) Handoff(ctx context.Context, c *Claimed) error {
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if e = s.fence(ctx, tx, c, false); e != nil {
 		return e
 	}
@@ -126,7 +127,7 @@ func (s *Store) SavedResult(ctx context.Context, c *Claimed) (Result, error) {
 	if e != nil {
 		return Result{}, e
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if e = s.fence(ctx, tx, c, false); e != nil {
 		return Result{}, e
 	}
@@ -152,7 +153,7 @@ func (s *Store) Tasks(ctx context.Context, id, user string) ([]api.JobTask, erro
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	items := []api.JobTask{}
 	for rows.Next() {
 		var t api.JobTask
@@ -168,7 +169,7 @@ func (s *Store) BeginTask(ctx context.Context, c *Claimed, step string) error {
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if e = s.fence(ctx, tx, c, false); e != nil {
 		return e
 	}
@@ -201,7 +202,7 @@ func (s *Store) FinishTask(ctx context.Context, c *Claimed, step, status string,
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if e = s.fence(ctx, tx, c, true); e != nil {
 		return e
 	}
@@ -226,7 +227,7 @@ func (s *Store) ReserveHosts(ctx context.Context, c *Claimed, hosts []string) er
 	if e != nil {
 		return e
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if e = s.fence(ctx, tx, c, false); e != nil {
 		return e
 	}

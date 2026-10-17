@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
@@ -30,7 +31,7 @@ func main() {
 		zap.L().Error("Open database")
 		os.Exit(1)
 	}
-	defer db.Close()
+	defer cleanup.Close(db)
 	httpx.ConfigureDatabase(db)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

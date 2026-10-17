@@ -60,7 +60,7 @@ func startSSHServer(t *testing.T, signer cryptossh.Signer, mode string) (string,
 	started := make(chan struct{})
 	done := make(chan struct{})
 	t.Cleanup(func() {
-		listener.Close()
+		_ = listener.Close()
 		select {
 		case <-done:
 		case <-time.After(2 * time.Second):
@@ -73,18 +73,20 @@ func startSSHServer(t *testing.T, signer cryptossh.Signer, mode string) (string,
 		if err != nil {
 			return
 		}
-		defer transport.Close()
+		defer func() { _ = transport.Close() }()
 		cfg := &cryptossh.ServerConfig{PublicKeyCallback: func(cryptossh.ConnMetadata, cryptossh.PublicKey) (*cryptossh.Permissions, error) { return nil, nil }}
 		cfg.AddHostKey(signer)
 		conn, chans, reqs, err := cryptossh.NewServerConn(transport, cfg)
 		if err != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		go cryptossh.DiscardRequests(reqs)
 		for incoming := range chans {
 			if incoming.ChannelType() != "session" {
-				incoming.Reject(cryptossh.UnknownChannelType, "unsupported")
+				if err := incoming.Reject(cryptossh.UnknownChannelType, "unsupported"); err != nil {
+					t.Error(err)
+				}
 				continue
 			}
 			channel, requests, err := incoming.Accept()
@@ -93,24 +95,34 @@ func startSSHServer(t *testing.T, signer cryptossh.Signer, mode string) (string,
 			}
 			for request := range requests {
 				if request.Type != "exec" {
-					request.Reply(false, nil)
+					if err := request.Reply(false, nil); err != nil {
+						t.Error(err)
+					}
 					continue
 				}
-				request.Reply(true, nil)
+				if err := request.Reply(true, nil); err != nil {
+					t.Error(err)
+				}
 				close(started)
 				switch mode {
 				case "hold":
 					// A running command may have closed stdin; only transport closure ends it.
 					_ = conn.Wait()
 				case "overflow":
-					io.Copy(channel, strings.NewReader(strings.Repeat("x", MaxOutputBytes+65536)))
+					_, _ = io.Copy(channel, strings.NewReader(strings.Repeat("x", MaxOutputBytes+65536))) // Cancellation/overflow deliberately interrupts this fixture.
 				default:
-					channel.Write([]byte("ok"))
-					channel.Stderr().Write([]byte("warning"))
-					channel.SendRequest("exit-status", false, cryptossh.Marshal(struct{ Status uint32 }{0}))
+					if _, err := channel.Write([]byte("ok")); err != nil {
+						t.Error(err)
+					}
+					if _, err := channel.Stderr().Write([]byte("warning")); err != nil {
+						t.Error(err)
+					}
+					if _, err := channel.SendRequest("exit-status", false, cryptossh.Marshal(struct{ Status uint32 }{0})); err != nil {
+						t.Error(err)
+					}
 				}
-				channel.Close()
-				conn.Wait() // Keep the transport alive until the client consumes queued output.
+				_ = channel.Close()
+				_ = conn.Wait() // The client may already have cancelled the transport.
 				return
 			}
 		}
@@ -134,7 +146,9 @@ func TestHostKeysMustMatch(t *testing.T) {
 		t.Fatal("unknown host accepted")
 	}
 	path := filepath.Join(t.TempDir(), "empty")
-	os.WriteFile(path, nil, 0600)
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	empty, err := knownhosts.New(path)
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +244,7 @@ func TestHandshakeRespectsCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -238,9 +252,9 @@ func TestHandshakeRespectsCancellation(t *testing.T) {
 		if err != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		// No SSH banner is sent. Cancellation must interrupt a stalled handshake.
-		io.Copy(io.Discard, conn)
+		_, _ = io.Copy(io.Discard, conn) // Cancellation/overflow deliberately interrupts this fixture.
 	}()
 	host, portText, _ := net.SplitHostPort(listener.Addr().String())
 	port, _ := strconv.Atoi(portText)

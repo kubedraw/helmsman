@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"go.uber.org/zap"
 	"os"
 	"os/signal"
@@ -48,7 +49,7 @@ func main() {
 		log.Error("Failed to connect to database", zap.Error(err))
 		os.Exit(1)
 	}
-	defer db.Close()
+	defer cleanup.Close(db)
 	httpx.ConfigureDatabase(db)
 
 	if err := db.PingContext(ctx); err != nil {

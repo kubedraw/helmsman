@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"net/http"
 	"runtime"
 	"sort"
@@ -126,7 +127,7 @@ func (m *metrics) serve(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 		defer cancel()
 		rows, e := db.QueryContext(ctx, "SELECT mode,status,count(*) FROM jobs GROUP BY mode,status")
 		if e == nil {
-			defer rows.Close()
+			defer cleanup.Close(rows)
 			out.WriteString("# TYPE helmsman_jobs gauge\n")
 			for rows.Next() {
 				var mode, status string

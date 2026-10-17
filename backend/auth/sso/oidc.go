@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"io"
 	"net/http"
 	"net/url"
@@ -37,7 +38,9 @@ func allowedURL(raw string, development bool) (*url.URL, error) {
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("invalid OIDC URL")
 	}
-	if u.Scheme != "https" && !(development && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")) {
+	loopback := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
+	allowed := u.Scheme == "https" || (development && u.Scheme == "http" && loopback)
+	if !allowed {
 		return nil, errors.New("OIDC URLs require HTTPS (development allows loopback HTTP only)")
 	}
 	return u, nil
@@ -117,7 +120,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, 503, "authentication unavailable")
 		return
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	_, e = tx.ExecContext(r.Context(), "DELETE FROM oidc_states WHERE expires_at<now()")
 	if e == nil {
 		_, e = tx.ExecContext(r.Context(), "INSERT INTO oidc_states(state_hash,nonce,verifier,expires_at) VALUES($1,$2,$3,now()+interval '5 minutes')", hash(state), nonce, verifier)
@@ -195,7 +198,7 @@ func (h *Handler) Identity(ctx context.Context, subject, email string) (string, 
 	if e != nil {
 		return "", "", "", e
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	_, e = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", h.Issuer+"\n"+subject)
 	if e != nil {
 		return "", "", "", e

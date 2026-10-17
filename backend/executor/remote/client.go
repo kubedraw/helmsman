@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
+	"github.com/kubedraw/helmsman/backend/shared/netx"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 	"io"
@@ -92,19 +94,24 @@ func (c *Client) connect(ctx context.Context) (*ssh.Client, error) {
 	if e != nil {
 		return nil, errors.New("SSH connection failed")
 	}
-	stop := context.AfterFunc(ctx, func() { transport.Close() })
+	stop := context.AfterFunc(ctx, func() { cleanup.Close(transport) })
 	deadline := time.Now().Add(10 * time.Second)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	transport.SetDeadline(deadline)
+	if e := netx.SetDeadline(transport, deadline); e != nil {
+		stop()
+		return nil, e
+	}
 	connection, channels, requests, e := ssh.NewClientConn(transport, address, &ssh.ClientConfig{User: c.Host.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(c.signer)}, HostKeyCallback: c.callback})
 	stop()
 	if e != nil {
-		transport.Close()
+		cleanup.Close(transport)
 		return nil, errors.New("SSH handshake failed")
 	}
-	transport.SetDeadline(time.Time{})
+	if e := netx.SetDeadline(transport, time.Time{}); e != nil {
+		return nil, e
+	}
 	return ssh.NewClient(connection, channels, requests), nil
 }
 func jobPath(id string) (string, error) {
@@ -133,14 +140,14 @@ func (c *Client) small(ctx context.Context, command string, input io.Reader, lim
 	if e != nil {
 		return nil, e
 	}
-	defer connection.Close()
-	stop := context.AfterFunc(ctx, func() { connection.Close() })
+	defer cleanup.Close(connection)
+	stop := context.AfterFunc(ctx, func() { cleanup.Close(connection) })
 	defer stop()
 	session, e := connection.NewSession()
 	if e != nil {
 		return nil, errors.New("SSH session failed")
 	}
-	defer session.Close()
+	defer cleanup.Close(session)
 	output := &limitedBuffer{limit: limit}
 	session.Stdout = output
 	session.Stderr = io.Discard
@@ -227,12 +234,12 @@ func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []s
 	if e != nil {
 		return Outcome{Stopped: true, Cause: "connection_failed"}, e
 	}
-	defer connection.Close()
+	defer cleanup.Close(connection)
 	session, e := connection.NewSession()
 	if e != nil {
 		return Outcome{Stopped: true, Cause: "connection_failed"}, errors.New("SSH session failed")
 	}
-	defer session.Close()
+	defer cleanup.Close(session)
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stdout := NewRedactor(secrets, func(line string) error { return emit("stdout: " + line) }, cancel)
@@ -277,7 +284,7 @@ func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []s
 	stopping, stop := context.WithTimeout(context.Background(), 20*time.Second)
 	outcome.Stopped = c.Stop(stopping, id, step)
 	stop()
-	connection.Close()
+	cleanup.Close(connection)
 	if outcome.Cause == "" {
 		outcome.Cause = "connection_lost"
 	}

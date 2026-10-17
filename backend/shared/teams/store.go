@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 )
 
 var ErrNotFound = errors.New("team or member not found")
@@ -19,7 +20,7 @@ func (s *Store) Create(ctx context.Context, user, name string) (api.Team, error)
 	if err != nil {
 		return api.Team{}, err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,2))", user); err != nil {
 		return api.Team{}, err
 	}
@@ -47,7 +48,7 @@ func (s *Store) List(ctx context.Context, user string) ([]api.Team, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	items := []api.Team{}
 	for rows.Next() {
 		var t api.Team
@@ -71,7 +72,7 @@ func (s *Store) Members(ctx context.Context, team, user string) ([]api.TeamMembe
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer cleanup.Close(rows)
 	items := []api.TeamMember{}
 	for rows.Next() {
 		var m api.TeamMember
@@ -90,7 +91,7 @@ func (s *Store) Change(ctx context.Context, team, actor, email, role string, rem
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer cleanup.Rollback(tx)
 	var id string
 	err = tx.QueryRowContext(ctx, "SELECT t.id FROM teams t JOIN team_members m ON m.team_id=t.id WHERE t.id=$1 AND m.user_id=$2 FOR UPDATE OF t", team, actor).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {

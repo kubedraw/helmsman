@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/envconfig"
 	"io"
 	"net/http"
@@ -110,7 +111,7 @@ func ResolveAPI(ctx context.Context, raw, secret, issuer, audience string) (*Cla
 	if e != nil {
 		return nil, ErrResolverUnavailable
 	}
-	defer resp.Body.Close()
+	defer cleanup.Close(resp.Body)
 	if resp.StatusCode >= 500 || resp.StatusCode == 429 {
 		return nil, ErrResolverUnavailable
 	}

@@ -30,7 +30,7 @@ func testDatabase(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { root.Close() })
+	t.Cleanup(func() { _ = root.Close() })
 	schema := "test_migrations_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err := root.Exec("CREATE SCHEMA " + pq.QuoteIdentifier(schema)); err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func testDatabase(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	db.SetMaxOpenConns(8)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
 
@@ -115,8 +115,12 @@ func TestPostgresAdoptsLegacyRowsWithoutLosingGraph(t *testing.T) {
 		t.Fatal("legacy project data changed or stayed unreadable")
 	}
 	var actual, original interface{}
-	json.Unmarshal([]byte(stored), &actual)
-	json.Unmarshal([]byte(graph), &original)
+	if err := json.Unmarshal([]byte(stored), &actual); err != nil {
+		t.Error(err)
+	}
+	if err := json.Unmarshal([]byte(graph), &original); err != nil {
+		t.Error(err)
+	}
 	actualJSON, _ := json.Marshal(actual)
 	originalJSON, _ := json.Marshal(original)
 	if string(actualJSON) != string(originalJSON) {
@@ -173,7 +177,7 @@ func TestPostgresCanceledLockWaitDoesNotApplySchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer holder.Rollback()
+	defer func() { _ = holder.Rollback() }()
 	if _, err := holder.Exec("SELECT pg_advisory_xact_lock($1)", advisoryLockID); err != nil {
 		t.Fatal(err)
 	}

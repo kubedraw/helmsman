@@ -1,7 +1,7 @@
-FROM node:24-bookworm-slim AS builder
+FROM node:25-bookworm-slim AS builder
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /src/frontend
-RUN corepack enable && corepack prepare pnpm@11.20.0 --activate
+RUN npm install --global pnpm@11.20.0
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY frontend/ ./

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"net/http"
 	"os"
 	"strconv"
@@ -39,7 +40,7 @@ func check(arguments []string) int {
 		log.Error("Service readiness request failed")
 		return 1
 	}
-	defer response.Body.Close()
+	defer cleanup.Close(response.Body)
 	if response.StatusCode != http.StatusOK {
 		log.Warn("Service is not ready", zap.Int("status", response.StatusCode))
 		return 1

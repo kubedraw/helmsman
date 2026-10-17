@@ -1,0 +1,72 @@
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+const require = createRequire(new URL("../frontend/package.json", import.meta.url));
+const { parseDocument } = require("yaml");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+export function readWorkflows(directory = root) {
+  return Object.fromEntries(["ci", "go-ci", "docker-publish"].map((name) => {
+    const document = parseDocument(fs.readFileSync(path.join(directory, ".github/workflows/" + name + ".yml"), "utf8"), { uniqueKeys: true });
+    if (document.errors.length) throw new Error(document.errors.map((error) => error.message).join("\n"));
+    return [name, document.toJS()];
+  }));
+}
+function collect(directory, prefix = "") {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    if (["node_modules", ".git", "tmp", ".next", ".terraform", "vendor"].includes(entry.name)) return [];
+    const name = path.posix.join(prefix, entry.name);
+    return entry.isDirectory() ? collect(path.join(directory, entry.name), name) : [name];
+  });
+}
+function same(actual, expected, label) {
+  if (!Array.isArray(actual) || new Set(actual).size !== actual.length ||
+      [...actual].sort().join("\n") !== [...expected].sort().join("\n")) throw new Error("CI: неполное покрытие " + label);
+}
+export function validateWorkflows(workflows, files) {
+  const ci = workflows.ci;
+  const go = workflows["go-ci"];
+  const docker = workflows["docker-publish"];
+  if (ci.jobs.go?.uses !== "./.github/workflows/go-ci.yml" ||
+      ci.jobs.publish?.uses !== "./.github/workflows/docker-publish.yml") throw new Error("CI: оба общих workflow должны вызываться");
+  if (ci.on?.pull_request === undefined || ci.on.pull_request?.branches) throw new Error("CI: проверки должны работать для PR во все ветки");
+  const publish = ci.jobs.publish;
+  if (publish.if !== "github.event_name == 'push' && github.ref == 'refs/heads/main'") {
+    throw new Error("CI: публикация разрешена только при push в main");
+  }
+  same(publish.needs, ["go", "frontend", "containers", "deployments", "terraform", "dependency-configuration"], "проверок перед публикацией");
+  const dockerfiles = files.filter((name) => /^Dockerfile(?:[.].*)?$/.test(path.posix.basename(name)));
+  same(publish.strategy.matrix.include.map((item) => item.dockerfile), dockerfiles, "Docker-образов");
+  same(ci.jobs.containers.strategy.matrix.dockerfile, dockerfiles, "сборки контейнеров");
+  const names = publish.strategy.matrix.include.map((item) => item.service);
+  if (new Set(names).size !== names.length || !publish.with["image-name"].includes("matrix.service")) {
+    throw new Error("CI: каждому сервису требуется отдельное имя образа");
+  }
+  same(go.jobs.lint.strategy.matrix.module, files.filter((name) => name.endsWith("/go.mod")).map(path.posix.dirname), "Go-модулей");
+  for (const name of ["vet", "lint", "unit-tests", "integration-tests", "trivy-filesystem-scan", "govulncheck", "secret-detection"]) {
+    if (!go.jobs[name]) throw new Error("CI: отсутствует проверка " + name);
+  }
+  if (!ci.jobs.go.with.integration || !ci.jobs.go.with["secret-scan"] || !ci.jobs.go.with["block-on-vulnerabilities"]) {
+    throw new Error("CI: обязательные Go проверки должны быть включены");
+  }
+  if (!go.jobs["integration-tests"].env?.HELMSMAN_TEST_DATABASE_URL) throw new Error("CI: integration требует PostgreSQL");
+  for (const workflow of Object.values(workflows)) {
+    if (workflow.permissions?.contents !== "read") throw new Error("CI: нужны минимальные разрешения");
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      if (name !== "govulncheck" && job["continue-on-error"]) throw new Error("CI: ошибки тестов нельзя подавлять");
+      for (const step of job.steps ?? []) {
+        if (step["continue-on-error"]) throw new Error("CI: ошибки шагов нельзя подавлять");
+        if (step.uses && !step.uses.startsWith("./") && !/@[a-f0-9]{40}$/.test(step.uses)) throw new Error("CI: action должен быть закреплён SHA");
+      }
+    }
+  }
+  if (docker.jobs.build.permissions?.packages !== "write" || !docker.jobs.scan) throw new Error("CI: нужна публикация и проверка образа");
+}
+export function checkWorkflows() {
+  validateWorkflows(readWorkflows(), collect(root));
+}
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  checkWorkflows();
+  console.log("CI: workflows подключены, все модули и образы покрыты");
+}
