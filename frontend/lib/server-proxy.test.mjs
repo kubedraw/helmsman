@@ -21,3 +21,34 @@ test("SSE and artifact downloads stay streamed with their checksum and cursor",a
  assert.equal(response.headers.get("Content-Type"),"text/event-stream");assert.equal(response.headers.get("X-Artifact-SHA256"),"checksum")
  const reader=response.body.getReader();assert.equal(new TextDecoder().decode((await reader.read()).value),"data: first\n\n");controller.close();assert.equal((await reader.read()).done,true)
 })
+
+test("API proxy forwards binary chunk views in an ArrayBuffer without padding or truncation", async () => {
+ const shared = new Uint8Array(new SharedArrayBuffer(6))
+ shared.set([99, 0, 255, 195, 98, 97])
+ const expected = Uint8Array.of(0, 255, 195, 169, 10)
+ const request = new Request("http://frontend.test/api/v1/projects", {
+  method: "POST",
+  headers: { "Content-Type": "application/octet-stream" },
+  body: new ReadableStream({ start(controller) {
+   controller.enqueue(shared.subarray(1, 4))
+   controller.enqueue(Uint8Array.of(169, 10))
+   controller.close()
+  } }),
+  duplex: "half",
+ })
+ let calls = 0
+ const response = await proxyAPI(request, ["projects"], {
+  maxBytes: expected.byteLength,
+  fetcher: async (url, init) => {
+   calls++
+   assert.ok(init.body.buffer instanceof ArrayBuffer)
+   assert.equal(init.headers.get("Content-Type"), "application/octet-stream")
+   const forwarded = new Request(url, init)
+   assert.deepEqual(new Uint8Array(await forwarded.arrayBuffer()), expected)
+   return Response.json({ saved: true })
+  },
+ })
+ assert.equal(calls, 1)
+ assert.equal(response.status, 200)
+ assert.deepEqual(await response.json(), { saved: true })
+})

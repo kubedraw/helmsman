@@ -53,3 +53,12 @@ test("archive paths cannot escape the extraction directory or replace directory 
     assert.throws(() => bundleTar(files))
   }
 })
+
+test("TAR download creates a browser Blob with the exact archive bytes", async () => {
+  const bundle = await fixture()
+  const archive = bundleTar(bundle.artifacts)
+  assert.ok(archive.buffer instanceof ArrayBuffer)
+  const blob = new Blob([archive], { type: "application/x-tar" })
+  assert.equal(blob.type, "application/x-tar")
+  assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), archive)
+})
