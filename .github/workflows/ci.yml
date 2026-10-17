@@ -4,7 +4,6 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main]
 
 jobs:
   test:
@@ -123,6 +122,10 @@ jobs:
         with: {version: 11.20.0}
       - name: Install YAML parser from locked frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
+      - name: Test dependency update configuration
+        run: node --test scripts/check-dependencies.test.mjs
+      - name: Check dependency coverage and grouping
+        run: node scripts/check-dependencies.mjs
       - name: Test Helm installer checksum verification
         run: node --test scripts/helm-install.test.mjs
       - name: Install verified Helm
