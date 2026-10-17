@@ -110,3 +110,14 @@ func TestIssueRejectsInvalidSessionVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectHistoryUsesProjectReadAndWriteScopes(t *testing.T) {
+	for _, path := range []string{"/api/v1/projects/id/revisions", "/api/v1/projects/id/revisions/1"} {
+		if RequiredScope("GET", path) != "projects:read" {
+			t.Fatal("history read scope changed", path)
+		}
+	}
+	if RequiredScope("POST", "/api/v1/projects/id/revisions/1/restore") != "projects:write" {
+		t.Fatal("restore does not require write scope")
+	}
+}

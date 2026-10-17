@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.7.0
+  version: 1.8.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
     missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
@@ -225,6 +225,59 @@ paths:
               $ref: "#/components/headers/RequestID"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/projects/{id}/revisions:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listProjectRevisions
+      summary: List project snapshots using current project access
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - {in: query, name: before, schema: {type: integer, format: int64, minimum: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Descending revisions; summaries exclude graph bodies.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectRevisionPage"}
+        default: {$ref: "#/components/responses/Error"}
+  /api/v1/projects/{id}/revisions/{revision}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      - {in: path, name: revision, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    get:
+      operationId: getProjectRevision
+      summary: Read an immutable project snapshot
+      x-roles: [viewer, editor, admin]
+      responses:
+        "200":
+          description: Historical metadata and graph; current project permissions apply.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectRevision"}
+        default: {$ref: "#/components/responses/Error"}
+  /api/v1/projects/{id}/revisions/{revision}/restore:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      - {in: path, name: revision, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    post:
+      operationId: restoreProjectRevision
+      summary: Restore saved content as the current project, preserving current access
+      description: Requires current write access and expected_revision. Existing snapshots and job results stay unchanged.
+      x-roles: [viewer, editor, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RestoreProjectRevisionRequest"}
+      responses:
+        "200":
+          description: Updated current project; restoring identical content is a no-op.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Project"}
+        default: {$ref: "#/components/responses/Error"}
   /api/v1/validate:
     post:
       operationId: validateTopology
@@ -1146,6 +1199,43 @@ components:
         - status
         - created_at
         - updated_at
+    ProjectRevisionSummary:
+      type: object
+      additionalProperties: false
+      required: [project_id, revision, name, status, created_at]
+      properties:
+        project_id: {type: string, format: uuid, x-go-type: string, x-go-name: ProjectID}
+        revision: {type: integer, format: int64, minimum: 1}
+        name: {type: string}
+        status: {type: string}
+        created_at: {type: string, format: date-time}
+        actor_id: {type: string, format: uuid, x-go-type: string, x-go-name: ActorID}
+    ProjectRevision:
+      type: object
+      additionalProperties: false
+      required: [project_id, revision, name, description, status, topology, created_at]
+      properties:
+        project_id: {type: string, format: uuid, x-go-type: string, x-go-name: ProjectID}
+        revision: {type: integer, format: int64, minimum: 1}
+        name: {type: string}
+        description: {type: string}
+        status: {type: string}
+        topology: {$ref: "#/components/schemas/StoredTopology"}
+        created_at: {type: string, format: date-time}
+        actor_id: {type: string, format: uuid, x-go-type: string, x-go-name: ActorID}
+    ProjectRevisionPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/ProjectRevisionSummary"}}
+        next_before: {type: integer, format: int64, minimum: 1}
+    RestoreProjectRevisionRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision]
+      properties:
+        expected_revision: {type: integer, format: int64, minimum: 1}
     CreateProjectRequest:
       type: object
       additionalProperties: false

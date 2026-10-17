@@ -11,6 +11,8 @@ export type ValidateResponse = components["schemas"]["ValidateResponse"]
 export type AnalyzeResponse = components["schemas"]["AnalyzeResponse"]
 export type GenerateResponse = components["schemas"]["GenerateResponse"]
 export type Project = components["schemas"]["Project"]
+export type ProjectRevision = components["schemas"]["ProjectRevision"]
+export type ProjectRevisionPage = components["schemas"]["ProjectRevisionPage"]
 export type CreateProjectRequest = components["schemas"]["CreateProjectRequest"]
 export type UpdateProjectRequest = components["schemas"]["UpdateProjectRequest"]
 export type ApplyRequest = components["schemas"]["ApplyRequest"]
@@ -67,4 +69,21 @@ export function analyzeTopology(topology: BackendTopology, options?: Pick<Reques
 }
 export function applyCommand(request: ApplyRequest) {
   return api<components["schemas"]["ApplyResponse"]>("/api/v1/apply", { method: "POST", body: JSON.stringify(request) })
+}
+
+export function listProjectRevisions(id: string, before?: number, options?: ProjectOptions) {
+  return requestJSON<ProjectRevisionPage>("/api/v1/projects/{id}/revisions", {
+    ...options, pathParams: { id }, queryParams: { before }, onUnauthorized: clearSession,
+  })
+}
+export function getProjectRevision(id: string, revision: number, options?: ProjectOptions) {
+  return api<ProjectRevision>("/api/v1/projects/{id}/revisions/{revision}", {
+    ...options, pathParams: { id, revision: String(revision) },
+  })
+}
+export function restoreProjectRevision(id: string, revision: number, expectedRevision: number, options?: ProjectOptions) {
+  return api<Project>("/api/v1/projects/{id}/revisions/{revision}/restore", {
+    ...options, method: "POST", pathParams: { id, revision: String(revision) },
+    body: JSON.stringify({ expected_revision: expectedRevision }),
+  })
 }

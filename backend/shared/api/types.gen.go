@@ -536,6 +536,34 @@ type Project struct {
 	UserID      string         `json:"user_id"`
 }
 
+// ProjectRevision defines model for ProjectRevision.
+type ProjectRevision struct {
+	ActorID     *string        `json:"actor_id,omitempty"`
+	CreatedAt   time.Time      `json:"created_at"`
+	Description string         `json:"description"`
+	Name        string         `json:"name"`
+	ProjectID   string         `json:"project_id"`
+	Revision    int64          `json:"revision"`
+	Status      string         `json:"status"`
+	Topology    StoredTopology `json:"topology"`
+}
+
+// ProjectRevisionPage defines model for ProjectRevisionPage.
+type ProjectRevisionPage struct {
+	Items      []ProjectRevisionSummary `json:"items"`
+	NextBefore *int64                   `json:"next_before,omitempty"`
+}
+
+// ProjectRevisionSummary defines model for ProjectRevisionSummary.
+type ProjectRevisionSummary struct {
+	ActorID   *string   `json:"actor_id,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Name      string    `json:"name"`
+	ProjectID string    `json:"project_id"`
+	Revision  int64     `json:"revision"`
+	Status    string    `json:"status"`
+}
+
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
 	// Email Email is trimmed and checked by the auth service.
@@ -550,6 +578,11 @@ type RegisterResponse struct {
 	Email string `json:"email"`
 	ID    string `json:"id"`
 	Role  Role   `json:"role"`
+}
+
+// RestoreProjectRevisionRequest defines model for RestoreProjectRevisionRequest.
+type RestoreProjectRevisionRequest struct {
+	ExpectedRevision int64 `json:"expected_revision"`
 }
 
 // Role defines model for Role.
@@ -721,6 +754,12 @@ type CreateBrowserSessionParams struct {
 // CreateBrowserSessionParamsXHelmsmanCSRF defines parameters for CreateBrowserSession.
 type CreateBrowserSessionParamsXHelmsmanCSRF string
 
+// ListProjectRevisionsParams defines parameters for ListProjectRevisions.
+type ListProjectRevisionsParams struct {
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // AnalyzeTopologyJSONRequestBody defines body for AnalyzeTopology for application/json ContentType.
 type AnalyzeTopologyJSONRequestBody = ValidateRequest
 
@@ -750,6 +789,9 @@ type CreateProjectJSONRequestBody = CreateProjectRequest
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = UpdateProjectRequest
+
+// RestoreProjectRevisionJSONRequestBody defines body for RestoreProjectRevision for application/json ContentType.
+type RestoreProjectRevisionJSONRequestBody = RestoreProjectRevisionRequest
 
 // CreateTeamJSONRequestBody defines body for CreateTeam for application/json ContentType.
 type CreateTeamJSONRequestBody = CreateTeamRequest

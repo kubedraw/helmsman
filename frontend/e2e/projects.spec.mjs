@@ -9,11 +9,22 @@ const catalog = JSON.parse(readFileSync(new URL("../../backend/shared/catalog/ca
 const userId = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
 const requestId = "7306d6c4-f70f-494c-85a5-1c17c684871a"
 
-async function fixture(page, { role = "editor", projects = [], sharedRecords } = {}) {
+async function fixture(page, { role = "editor", projects = [], sharedRecords, sharedHistory } = {}) {
   const records = sharedRecords ?? new Map(projects.map((project) => [project.id, structuredClone(project)]))
+  const history = sharedHistory ?? new Map([...records.values()].map(project => [project.id, new Map([[project.revision, structuredClone(project)]])]))
+  const capture = project => {
+    if (!history.has(project.id)) history.set(project.id, new Map())
+    if (!history.get(project.id).has(project.revision)) history.get(project.id).set(project.revision, structuredClone(project))
+  }
+  const revisionDTO = (project, full = false) => ({
+    project_id: project.id, revision: project.revision, name: project.name, status: project.status,
+    created_at: project.updated_at, actor_id: userId,
+    ...(full ? {description: project.description, topology: project.topology ?? null} : {}),
+  })
   const writes = []
   const errors = []
   let failSave = false
+  let restoreFailure = 0
   page.on("pageerror", (error) => errors.push(error.message))
   const browserSession = mockBrowserSession(role)
   await page.route("**/api/v1/**", async (route) => {
@@ -32,6 +43,32 @@ async function fixture(page, { role = "editor", projects = [], sharedRecords } =
       status, contentType: "application/json", headers: { "X-Request-ID": requestId },
       body: JSON.stringify(body),
     })
+    const revisionPath = path.match(/^\/api\/v1\/projects\/([^/]+)\/revisions(?:\/(\d+)(\/restore)?)?$/)
+    if (revisionPath) {
+      const [,projectId,number,restore] = revisionPath
+      const current = records.get(projectId)
+      const versions = history.get(projectId)
+      if (!current) return json(404, {error:{code:"not_found",message:"Project not found"},request_id:requestId})
+      if (restore) {
+        writes.push("RESTORE")
+        if (restoreFailure) return json(restoreFailure,{error:{code:restoreFailure===409?"conflict":"internal_error",message:"Restore unavailable"},request_id:requestId})
+        if (role === "viewer") return json(403,{error:{code:"forbidden",message:"Read only"},request_id:requestId})
+        if (request.postDataJSON().expected_revision !== current.revision) return json(409,{error:{code:"conflict",message:"Project changed"},request_id:requestId})
+        const old = versions?.get(Number(number))
+        if (!old) return json(404,{error:{code:"not_found",message:"Revision not found"},request_id:requestId})
+        const saved = {...current,name:old.name,description:old.description,topology:structuredClone(old.topology),status:old.status,revision:current.revision+1,updated_at:new Date().toISOString()}
+        records.set(projectId,saved);capture(saved)
+        return json(200,saved)
+      }
+      if (number) {
+        const old = versions?.get(Number(number))
+        return old ? json(200,revisionDTO(old,true)) : json(404,{error:{code:"not_found",message:"Revision not found"},request_id:requestId})
+      }
+      const before = Number(new URL(request.url()).searchParams.get("before") ?? Infinity)
+      const items = [...(versions?.values() ?? [])].filter(item => item.revision < before).sort((a,b)=>b.revision-a.revision)
+      const page = items.slice(0,20)
+      return json(200,{items:page.map(item=>revisionDTO(item)),...(items.length>20?{next_before:page.at(-1).revision}:{})})
+    }
     if (method === "GET") {
       return path === "/api/v1/projects" ? json(200, [...records.values()]) : json(200, records.get(id))
     }
@@ -41,7 +78,7 @@ async function fixture(page, { role = "editor", projects = [], sharedRecords } =
       return json(502, { error: { code: "upstream_unavailable", message: "Project service unavailable" }, request_id: requestId })
     }
     if (method === "DELETE") {
-      records.delete(id)
+      records.delete(id); history.delete(id)
       return route.fulfill({ status: 204 })
     }
     const previous = records.get(id)
@@ -54,13 +91,13 @@ async function fixture(page, { role = "editor", projects = [], sharedRecords } =
       status: "draft", created_at: previous?.created_at ?? new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }
-    records.set(saved.id, saved)
+    records.set(saved.id, saved); capture(saved)
     return json(method === "POST" ? 201 : 200, saved)
   })
   await page.goto("/")
   await expect(page.getByRole("region", { name: "Project workspace" })).toBeVisible()
   await expect(page.locator(".react-flow__node")).toHaveCount(5)
-  return { records, writes, errors, failSave: () => { failSave = true } }
+  return { records, history, writes, errors, failSave: () => { failSave = true }, failRestore: status => { restoreFailure = status } }
 }
 
 const legacy = () => ({
@@ -253,3 +290,82 @@ test("conflict reload requires confirmation and opens the latest server revision
   expect([...first.records.values()][0].revision).toBe(3)
   expect([...first.errors, ...second.errors]).toEqual([])
 })
+
+
+test("project history previews without losing a draft and restores as a new saved revision", async ({ page }) => {
+  const state=await fixture(page)
+  await page.getByRole("textbox",{name:"Project name"}).fill("Original cluster")
+  await bar(page).getByRole("button",{name:"Create project"}).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  await page.getByRole("button",{name:/^Worker/}).click()
+  await page.getByRole("textbox",{name:"Project name"}).fill("Updated cluster")
+  await bar(page).getByRole("button",{name:"Save project"}).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  await expect(page.locator(".react-flow__node")).toHaveCount(6)
+  await page.getByRole("textbox",{name:"Project name"}).fill("Unsaved draft")
+  await bar(page).getByRole("button",{name:"History",exact:true}).click()
+  const dialog=page.getByRole("dialog",{name:"Project history"})
+  await dialog.getByRole("button",{name:"View revision 1",exact:true}).click()
+  const preview=dialog.getByRole("region",{name:"Revision preview"})
+  await expect(preview).toContainText("Original cluster")
+  await expect(preview).toContainText("5 nodes")
+  await expect(page.locator("#project-name")).toHaveValue("Unsaved draft")
+  await preview.getByRole("button",{name:"Restore revision",exact:true}).click()
+  const confirmation=page.getByRole("dialog",{name:"Restore saved revision?"})
+  await expect(confirmation).toContainText("unsaved local changes will be discarded")
+  await confirmation.getByRole("button",{name:"Cancel",exact:true}).click()
+  await expect(page.locator("#project-name")).toHaveValue("Unsaved draft")
+  await expect(page.locator(".react-flow__node")).toHaveCount(6)
+  await preview.getByRole("button",{name:"Restore revision",exact:true}).click()
+  await confirmation.getByRole("button",{name:"Restore revision",exact:true}).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole("textbox",{name:"Project name"})).toHaveValue("Original cluster")
+  await expect(page.locator(".react-flow__node")).toHaveCount(5)
+  await expect(bar(page).getByRole("status")).toHaveText("Revision 1 restored as revision 3.")
+  await bar(page).getByRole("button",{name:"History",exact:true}).click()
+  await dialog.getByRole("button",{name:"View revision 2",exact:true}).click()
+  await expect(preview).toContainText("Updated cluster")
+  await expect(preview).toContainText("6 nodes")
+  await dialog.getByRole("button",{name:"Close dialog",exact:true}).click()
+  await page.reload()
+  await expect(page.getByRole("textbox",{name:"Project name"})).toHaveValue("Original cluster")
+  await expect(page.locator(".react-flow__node")).toHaveCount(5)
+  expect([...state.history.values()][0].size).toBe(3)
+  expect(state.errors).toEqual([])
+})
+
+test("history is read-only for viewers",async({page})=>{
+ const state=await fixture(page,{role:"viewer",projects:[legacy()]})
+ await bar(page).getByRole("button",{name:"Projects",exact:true}).click()
+ await page.getByRole("dialog",{name:"Your projects"}).getByRole("button",{name:"Open",exact:true}).click()
+ await bar(page).getByRole("button",{name:"History",exact:true}).click()
+ const dialog=page.getByRole("dialog",{name:"Project history"})
+ await dialog.getByRole("button",{name:"View revision 1",exact:true}).click()
+ await expect(dialog.getByRole("button",{name:"Restore revision",exact:true})).toBeDisabled()
+ expect(state.writes).toEqual([])
+ expect(state.errors).toEqual([])
+})
+
+for(const status of [503,409]){
+ test("restore failure "+status+" retains local graph and displays the request ID",async({page})=>{
+  const state=await fixture(page)
+  await bar(page).getByRole("button",{name:"Create project"}).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  await page.getByRole("textbox",{name:"Project name"}).fill("Keep my draft")
+  await page.getByRole("button",{name:/^Worker/}).click()
+  state.failRestore(status)
+  await bar(page).getByRole("button",{name:"History",exact:true}).click()
+  const dialog=page.getByRole("dialog",{name:"Project history"})
+  await dialog.getByRole("button",{name:"View revision 1",exact:true}).click()
+  await dialog.getByRole("button",{name:"Restore revision",exact:true}).click()
+  await page.getByRole("dialog",{name:"Restore saved revision?"}).getByRole("button",{name:"Restore revision",exact:true}).click()
+  if(status===503) await dialog.getByRole("button",{name:"Close dialog",exact:true}).click()
+  await expect(bar(page).getByRole("alert")).toContainText(requestId)
+  await expect(page.getByRole("textbox",{name:"Project name"})).toHaveValue("Keep my draft")
+  await expect(page.locator(".react-flow__node")).toHaveCount(6)
+  await expect(bar(page).getByRole("status")).toHaveText("Unsaved changes")
+  if(status===409) await expect(bar(page).getByRole("button",{name:"Save as copy"})).toBeVisible()
+  expect([...state.records.values()][0].revision).toBe(1)
+  expect(state.errors).toEqual([])
+ })
+}

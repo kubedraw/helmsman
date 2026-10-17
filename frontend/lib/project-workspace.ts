@@ -2,7 +2,7 @@ import type { Edge, Viewport } from "@xyflow/react"
 import type { CatalogByKind } from "./catalog"
 import type { FlowNode } from "./cluster"
 import type { components } from "./api.generated"
-import { createProject, updateProject, deleteProject, getProject, listProjects, type Project } from "./api.ts"
+import { createProject, updateProject, deleteProject, getProject, listProjects, listProjectRevisions, getProjectRevision, restoreProjectRevision, type Project, type ProjectRevision, type ProjectRevisionPage } from "./api.ts"
 import { ApiError } from "./http.ts"
 import { serializeProjectGraph, restoreProjectGraph, projectFingerprint } from "./project-graph.ts"
 
@@ -12,9 +12,12 @@ type ProjectAPI = {
   delete: typeof deleteProject
   get: typeof getProject
   list: typeof listProjects
+  history: typeof listProjectRevisions
+  revision: typeof getProjectRevision
+  restore: typeof restoreProjectRevision
 }
 type SelectionStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">
-type Operation = "restore" | "list" | "open" | "save" | "delete" | null
+type Operation = "restore" | "list" | "open" | "save" | "delete" | "history" | "revision" | "restoreRevision" | null
 export interface WorkspaceSnapshot {
   nodes: FlowNode[]
   edges: Edge[]
@@ -27,18 +30,23 @@ export interface WorkspaceSnapshot {
   notice: string | null
   baseline: string
   saveConflict: boolean
+  revisions: ProjectRevisionPage["items"]
+  historyCursor?: number
+  selectedRevision: ProjectRevision | null
   restoreViewport?: Viewport
   viewRevision: number
   teamId: string | null
   teamRole: string | null
 }
 
-const defaultAPI: ProjectAPI = { create: createProject, update: updateProject, delete: deleteProject, get: getProject, list: listProjects }
+const emptyHistory = { revisions: [], historyCursor: undefined, selectedRevision: null }
+
+const defaultAPI: ProjectAPI = { create: createProject, update: updateProject, delete: deleteProject, get: getProject, list: listProjects, history: listProjectRevisions, revision: getProjectRevision, restore: restoreProjectRevision }
 function browserStorage(): SelectionStorage | undefined {
   try { return typeof window === "undefined" ? undefined : window.localStorage } catch { return undefined }
 }
 
-function requireRevision(project: Project) {
+function requireRevision(project: Pick<Project, "revision">) {
   if (!Number.isSafeInteger(project.revision) || project.revision < 1) {
     throw new Error("The server returned an invalid project revision. Your draft has been kept.")
   }
@@ -76,7 +84,7 @@ export class ProjectWorkspace {
     this.state = {
       ...initial, name: "Untitled project", description: "", project: null, projects: [],
       operation: null, error: null, notice: null, viewRevision: 0, teamId: null, teamRole: null,
-      saveConflict: false, baseline: projectFingerprint("Untitled project", "", initial.nodes, initial.edges),
+      ...emptyHistory, saveConflict: false, baseline: projectFingerprint("Untitled project", "", initial.nodes, initial.edges),
     }
   }
 
@@ -109,7 +117,7 @@ export class ProjectWorkspace {
     this.select(null)
     this.patch({ project: null, teamId: null, teamRole: null, name: template.name, description: template.description,
       nodes: graph.nodes, edges: graph.edges, restoreViewport: graph.viewport,
-      viewRevision: this.state.viewRevision + 1, baseline: "", saveConflict: false, error: null, notice: "Template loaded as a new draft." })
+      viewRevision: this.state.viewRevision + 1, baseline: "", ...emptyHistory, saveConflict: false, error: null, notice: "Template loaded as a new draft." })
   }
   private select(id: string | null) {
     try {
@@ -126,7 +134,7 @@ export class ProjectWorkspace {
       teamId: project.team_id ?? null, teamRole: project.access_role ?? null,
       project, name: project.name, description: project.description,
       nodes: graph.nodes, edges: graph.edges, restoreViewport: graph.viewport,
-      viewRevision: this.state.viewRevision + 1, error: null, saveConflict: false, notice: "Project opened.",
+      viewRevision: this.state.viewRevision + 1, error: null, ...emptyHistory, saveConflict: false, notice: "Project opened.",
       baseline: projectFingerprint(project.name, project.description, graph.nodes, graph.edges),
     })
   }
@@ -143,7 +151,7 @@ export class ProjectWorkspace {
     this.camera = undefined
     this.select(null)
     this.patch({ project: null, name: "Untitled project", description: "", nodes: [], edges: [],
-      restoreViewport: undefined, viewRevision: this.state.viewRevision + 1, error: null, saveConflict: false, notice: "New draft.",
+      restoreViewport: undefined, viewRevision: this.state.viewRevision + 1, error: null, ...emptyHistory, saveConflict: false, notice: "New draft.",
       baseline: projectFingerprint("Untitled project", "", [], []) })
     return true
   }
@@ -197,6 +205,57 @@ export class ProjectWorkspace {
     if (current()) this.activate(project)
   })
 
+  loadHistory = (older = false) => {
+    const project = this.state.project
+    if (!project || (older && !this.state.historyCursor)) return Promise.resolve(false)
+    const before = older ? this.state.historyCursor : undefined
+    return this.run("history", async (signal, current) => {
+      const page = await this.api.history(project.id, before, { signal })
+      let previous = before ?? Infinity
+      for (const item of page.items) {
+        requireRevision(item)
+        if (item.project_id !== project.id || item.revision >= previous) throw new Error("The server returned invalid project history.")
+        previous = item.revision
+      }
+      if (page.next_before !== undefined && (!Number.isSafeInteger(page.next_before) || page.next_before < 1 || page.next_before !== page.items.at(-1)?.revision)) throw new Error("The server returned an invalid history cursor.")
+      if (current()) this.patch({
+        revisions: older ? [...this.state.revisions, ...page.items.filter(item => !this.state.revisions.some(existing => existing.revision === item.revision))] : page.items,
+        historyCursor: page.next_before,
+        ...(!older ? { selectedRevision: null } : {}),
+      })
+    })
+  }
+  previewRevision = (revision: number) => {
+    const project = this.state.project
+    if (!project) return Promise.resolve(false)
+    return this.run("revision", async (signal, current) => {
+      const value = await this.api.revision(project.id, revision, { signal })
+      requireRevision(value)
+      if (value.project_id !== project.id || value.revision !== revision) throw new Error("The server returned another project revision.")
+      restoreProjectGraph(value.topology, this.catalog)
+      if (current()) this.patch({ selectedRevision: value })
+    })
+  }
+  restoreRevision = (revision: number) => {
+    const project = this.state.project
+    if (!project || !this.canWrite || this.state.saveConflict) return Promise.resolve(false)
+    return this.run("restoreRevision", async (signal, current) => {
+      requireRevision(project)
+      let saved: Project
+      try { saved = await this.api.restore(project.id, revision, project.revision, { signal }) }
+      catch (error) {
+        if (current() && error instanceof ApiError && error.status === 409) this.patch({ saveConflict: true })
+        throw error
+      }
+      if (saved.id !== project.id) throw new Error("The server returned another project.")
+      if (current()) {
+        this.activate(saved)
+        this.patch({ notice: "Revision " + revision + " restored as revision " + saved.revision + ".",
+          projects: [saved, ...this.state.projects.filter(item => item.id !== saved.id)] })
+      }
+    })
+  }
+
   save = () => this.persist(false)
   saveCopy = () => this.persist(true)
   private async persist(copy: boolean) {
@@ -230,7 +289,7 @@ export class ProjectWorkspace {
       if (current()) {
         this.select(saved.id)
         // Keep edits made while the request was in flight.
-        this.patch({ project: saved, baseline, saveConflict: false,
+        this.patch({ project: saved, baseline, ...emptyHistory, saveConflict: false,
           ...(this.state.name === name ? { name: savedName } : {}),
           notice: copy ? "Project saved as a separate copy." : "Project saved.",
           projects: [saved, ...this.state.projects.filter((item) => item.id !== saved.id)] })
@@ -248,7 +307,7 @@ export class ProjectWorkspace {
         this.camera = undefined
         this.select(null)
         this.patch({ project: null, name: "Untitled project", description: "", nodes: [], edges: [],
-          restoreViewport: undefined, viewRevision: this.state.viewRevision + 1, saveConflict: false,
+          restoreViewport: undefined, viewRevision: this.state.viewRevision + 1, ...emptyHistory, saveConflict: false,
           baseline: projectFingerprint("Untitled project", "", [], []) })
       }
       this.patch({ projects, notice: "Project deleted." })

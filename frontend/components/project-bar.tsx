@@ -8,7 +8,7 @@ import { DialogBox } from "@/components/ui/dialog"
 import type { Project } from "@/lib/api"
 import type { ProjectWorkspace, WorkspaceSnapshot } from "@/lib/project-workspace"
 
-type PendingAction = { kind: "new" } | { kind: "open" | "delete"; project: Project }
+type PendingAction = { kind: "new" } | { kind: "restore"; revision: number } | { kind: "open" | "delete"; project: Project }
 
 export function ProjectBar({ workspace, state, dirty, locked }: {
   workspace: ProjectWorkspace
@@ -17,6 +17,7 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
   locked: boolean
 }) {
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [pending, setPending] = useState<PendingAction | null>(null)
   const busy = state.operation !== null || locked
@@ -36,6 +37,10 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
   const confirm = async () => {
     if (!pending || busy) return
     if (pending.kind === "new") workspace.newDraft()
+    else if (pending.kind === "restore") {
+      const restored = await workspace.restoreRevision(pending.revision)
+      if (restored || workspace.getSnapshot().saveConflict) setHistoryOpen(false)
+    }
     else if (pending.kind === "open") await openProject(pending.project)
     else await workspace.deleteProject(pending.project.id)
     setPending(null)
@@ -57,6 +62,8 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
           {state.project && <span className="text-xs text-muted-foreground">Revision {state.project.revision}</span>}
           <Button variant="outline" size="sm" onClick={requestNew} disabled={!canWrite || busy}><FilePlus2 />New</Button>
           <Button variant="outline" size="sm" onClick={() => { setLibraryOpen(true); void workspace.loadList() }} disabled={busy}><FolderOpen />Projects</Button>
+          <Button variant="outline" size="sm" disabled={!state.project || busy}
+            onClick={() => { setHistoryOpen(true); void workspace.loadHistory() }}>History</Button>
           <Button size="sm" onClick={() => { void workspace.save() }} disabled={!canWrite || busy || state.saveConflict}>
             {state.operation === "save" ? <Loader2 className="animate-spin" /> : <Save />}
             {state.project ? "Save project" : "Create project"}
@@ -102,17 +109,51 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
         )}
       </DialogBox>
 
+      <DialogBox open={historyOpen} onOpenChange={setHistoryOpen} dismissible={!busy} title="Project history"
+        description="Saved revisions follow current project access. Restoring creates a current revision and preserves the saved history.">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => { void workspace.loadHistory() }}>Refresh revisions</Button>
+          <span className="text-sm">Current revision {state.project?.revision}</span>
+        </div>
+        {state.error && <p role="alert" className="mt-3 text-sm text-destructive">{state.error}</p>}
+        {state.operation === "history" && <p role="status" className="mt-3 text-sm">Loading revisions…</p>}
+        <ul className="mt-3 max-h-44 space-y-2 overflow-y-auto">
+          {state.revisions.map(item => <li key={item.revision}>
+            <Button variant="outline" className="h-auto w-full justify-start whitespace-normal text-left" disabled={busy}
+              aria-label={"View revision " + item.revision} onClick={() => { void workspace.previewRevision(item.revision) }}>
+              Revision {item.revision} · {item.name} · {new Date(item.created_at).toLocaleString()}
+            </Button>
+          </li>)}
+          {!busy && state.revisions.length === 0 && <li className="text-sm">No recorded revisions.</li>}
+        </ul>
+        {state.historyCursor && <Button variant="outline" size="sm" className="mt-3" disabled={busy}
+          onClick={() => { void workspace.loadHistory(true) }}>Older revisions</Button>}
+        {state.selectedRevision && <section aria-label="Revision preview" className="mt-4 rounded-lg border border-border p-3 text-sm">
+          <p className="font-medium">Revision {state.selectedRevision.revision} · {state.selectedRevision.name}</p>
+          <p className="mt-1 whitespace-pre-wrap break-words">{state.selectedRevision.description || "No description"}</p>
+          <p className="mt-1">{state.selectedRevision.topology?.nodes.length ?? 0} nodes · {state.selectedRevision.topology?.edges.length ?? 0} links</p>
+          <p className="mt-1 text-xs text-muted-foreground">{state.selectedRevision.actor_id ? "Saved by " + state.selectedRevision.actor_id : "Editor unavailable (existing project or direct database change)"}</p>
+          <ul className="mt-2 max-h-28 overflow-auto text-xs">
+            {state.selectedRevision.topology?.nodes.map(node => <li key={node.id}>{node.label || node.name} · {node.type}{node.ip ? " · " + node.ip : ""}</li>)}
+          </ul>
+          <Button className="mt-3" size="sm" disabled={!canWrite || busy || state.saveConflict}
+            onClick={() => { if (state.selectedRevision) setPending({ kind: "restore", revision: state.selectedRevision.revision }) }}>Restore revision</Button>
+          {!canWrite && <p className="mt-2 text-xs">Read-only access. An editor can restore a revision.</p>}
+        </section>}
+      </DialogBox>
+
       <DialogBox open={pending !== null} onOpenChange={(open) => { if (!open) setPending(null) }} dismissible={!busy}
-        title={pending?.kind === "delete" ? "Delete project?" : reloading ? "Open server version?" : "Discard unsaved changes?"}
+        title={pending?.kind === "delete" ? "Delete project?" : pending?.kind === "restore" ? "Restore saved revision?" : reloading ? "Open server version?" : "Discard unsaved changes?"}
         description={pending?.kind === "delete"
           ? 'Delete "' + pending.project.name + '" and its saved graph? This cannot be undone.' + (pending.project.id === state.project?.id && dirty ? " Your unsaved changes will also be discarded." : "")
+          : pending?.kind === "restore" ? "Restore revision " + pending.revision + " as the current project? Current ownership and permissions stay in place." + (dirty ? " Your unsaved local changes will be discarded." : "")
           : reloading ? "Opening the server version will discard your local changes. Cancel and save a copy first if you want to keep them."
           : "Your current changes have not been saved. Save the project first if you want to keep them."}>
         {state.error && <p role="alert" className="mb-3 text-sm text-destructive">{state.error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="outline" disabled={busy} onClick={() => setPending(null)}>Cancel</Button>
           <Button variant={pending?.kind === "delete" ? "destructive" : "default"} disabled={busy} onClick={() => { void confirm() }}>
-            {busy && <Loader2 className="animate-spin" />}{pending?.kind === "delete" ? "Delete project" : "Discard and continue"}
+            {busy && <Loader2 className="animate-spin" />}{pending?.kind === "delete" ? "Delete project" : pending?.kind === "restore" ? "Restore revision" : "Discard and continue"}
           </Button>
         </div>
       </DialogBox>

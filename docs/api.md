@@ -15,6 +15,9 @@
 | GET | /projects/{id} | Любая роль | 200, собственный проект |
 | PUT | /projects/{id} | editor/admin | 200, обновлённый собственный проект |
 | DELETE | /projects/{id} | editor/admin | 204, без тела |
+| GET | /projects/{id}/revisions | Доступ к проекту | 200, items и необязательный next_before |
+| GET | /projects/{id}/revisions/{revision} | Доступ к проекту | 200, сохранённые метаданные и topology |
+| POST | /projects/{id}/revisions/{revision}/restore | Запись в проект | 200, текущий Project с монотонной revision |
 | POST | /validate | Любая роль | 200, valid и errors |
 | POST | /analyze | Любая роль | valid/errors/warnings, HA, зависимости и стадии; при ошибках без плана |
 | POST | /generate | editor/admin | 200, canonical artifacts/steps, ревизия, SHA-256 и совместимые поля |
@@ -39,6 +42,8 @@ JWT передаётся в Authorization: Bearer TOKEN. Владение про
 ~~~json
 {"expected_revision": 7, "description": "Updated description"}
 ~~~
+
+OpenAPI 1.8.0 добавляет историю проектов. GET revisions принимает before (положительный номер, строго меньше него) и limit (1–100, по умолчанию 20). Курсор next_before передаётся без изменения; summaries не содержат граф/описание. Restore требует JSON {"expected_revision": 7}; прежние снимки не меняются, права доступа не откатываются. Отсутствующая редакция или чужой проект дают 404, недостаточные права — 403, конфликт — 409. API-токенам нужны projects:read для чтения и projects:write для восстановления. Ответы истории имеют Cache-Control: no-store. [Поведение UI и обновление БД](projects.md).
 
 Register требует минимум 10 Unicode-символов и максимум 72 UTF-8 байта пароля. Login сохраняет возможность входа старых пользователей с более короткими паролями. Email нормализуется удалением пробелов по краям и проверяется auth-сервисом.
 
