@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
+	"github.com/kubedraw/helmsman/backend/shared/logger"
+	"go.uber.org/zap"
 	"io"
 	"net"
 	"net/http"
@@ -330,33 +332,26 @@ func run(ctx context.Context, c *Client, args []string, out io.Writer) error {
 	}
 	return encode.Encode(result)
 }
-func main() {
-	raw, path := os.Getenv("HELMSMAN_API_TOKEN"), os.Getenv("HELMSMAN_API_TOKEN_FILE")
-	if raw != "" && path != "" {
-		fmt.Fprintln(os.Stderr, "set only one token source")
-		os.Exit(1)
+func commandMain() int {
+	log := logger.NewCLI()
+	defer func() { _ = log.Sync() }()
+	cfg, err := loadCLIConfig()
+	if err != nil {
+		log.Error("Invalid CLI configuration", zap.Error(err))
+		return 1
 	}
-	if path != "" {
-		b, e := os.ReadFile(path)
-		if e != nil {
-			fmt.Fprintln(os.Stderr, "cannot read token file")
-			os.Exit(1)
-		}
-		raw = strings.TrimSpace(string(b))
-	}
-	base := os.Getenv("HELMSMAN_API_URL")
-	if base == "" {
-		base = "http://127.0.0.1:8000/api/v1"
-	}
-	c, e := NewClient(base, raw)
-	if e != nil {
-		fmt.Fprintln(os.Stderr, e)
-		os.Exit(1)
+	client, err := NewClient(cfg.APIURL, cfg.Token)
+	if err != nil {
+		log.Error("Cannot initialize CLI", zap.Error(err))
+		return 1
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if e = run(ctx, c, os.Args[1:], os.Stdout); e != nil {
-		fmt.Fprintln(os.Stderr, e)
-		os.Exit(1)
+	if err = run(ctx, client, os.Args[1:], os.Stdout); err != nil {
+		log.Error("Command failed", zap.Error(err))
+		return 1
 	}
+	return 0
 }
+
+func main() { os.Exit(commandMain()) }

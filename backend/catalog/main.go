@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log/slog"
+	"go.uber.org/zap"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,9 +16,11 @@ import (
 )
 
 func main() {
+	logger.New("production")
+	defer func() { _ = zap.L().Sync() }()
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("Invalid configuration", "error", err)
+		zap.L().Error("Invalid configuration", zap.Error(err))
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
@@ -26,9 +28,9 @@ func main() {
 	defer stop()
 
 	log.Info("Starting catalog service",
-		slog.String("app", cfg.AppName),
-		slog.String("version", cfg.AppVersion),
-		slog.String("env", cfg.Env),
+		zap.String("app", cfg.AppName),
+		zap.String("version", cfg.AppVersion),
+		zap.String("env", cfg.Env),
 	)
 
 	mux := newRouter(cfg)
@@ -36,11 +38,11 @@ func main() {
 	httpHandler := middleware.Stack(cfg, log, mux)
 
 	addr := cfg.Address(8085)
-	log.Info("Server starting", "address", addr)
+	log.Info("Server starting", zap.String("address", addr))
 
 	lifecycle := httpx.NewLifecycle(nil)
 	if err := httpx.Serve(ctx, httpx.NewServer(addr, lifecycle.Handler(httpHandler)), lifecycle); err != nil {
-		log.Error("Server failed", "error", err)
+		log.Error("Server failed", zap.Error(err))
 	}
 }
 

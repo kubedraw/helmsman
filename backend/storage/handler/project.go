@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"log/slog"
+	"go.uber.org/zap"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -43,7 +43,7 @@ func (h *ProjectHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	project := &repository.Project{TeamID: req.TeamID, ID: uuid.New().String(), Name: req.Name, Description: req.Description, UserID: userID, Topology: req.Topology, Status: "draft"}
 	if err := h.repo.Create(project); err != nil {
-		slog.Error("Failed to create project", "error", err)
+		zap.L().Error("Failed to create project", zap.Error(err))
 		if err == repository.ErrForbidden {
 			httpx.WriteError(w, 403, "insufficient project permissions")
 		} else {

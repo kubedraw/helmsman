@@ -2,7 +2,7 @@ package handler
 
 import (
 	stdErrors "errors"
-	"log/slog"
+	"go.uber.org/zap"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -71,7 +71,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteAppError(w, errors.NewConflict("user already exists"))
 			return
 		}
-		slog.Error("Failed to create user", "error", err)
+		zap.L().Error("Failed to create user", zap.Error(err))
 		httpx.WriteAppError(w, errors.NewInternal(err))
 		return
 	}

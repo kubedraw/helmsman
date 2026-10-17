@@ -10,118 +10,105 @@ import (
 	"time"
 
 	"github.com/kubedraw/helmsman/backend/shared/auth"
+	"github.com/kubedraw/helmsman/backend/shared/envconfig"
 )
 
 type Config struct {
-	AppName                string
-	AppVersion             string
-	Env                    string
-	Port                   int
-	DBHost                 string
-	DBPort                 int
-	DBUser                 string
-	DBPassword             string
-	DBName                 string
-	DBSSLMode              string
-	DBSSLRootCert          string
-	RedisHost              string
-	RedisPort              int
-	JWTSecret              string
-	JWTExpiry              time.Duration
-	JWTIssuer              string
-	JWTAudience            string
-	HTTPMaxBodyBytes       int64
-	HTTPRatePerMinute      int
-	HTTPRateBurst          int
-	SSHKnownHostsFile      string
-	ExecutionEnabled       bool
-	ExecutionInventoryFile string
-	AllowLegacyApply       bool
+	AppName                string        `env:"APP_NAME" env-default:"helmsman"`
+	AppVersion             string        `env:"APP_VERSION" env-default:"1.0.0"`
+	Env                    string        `env:"ENV" env-default:"development"`
+	Port                   int           `env:"PORT" env-default:"8080"`
+	DBHost                 string        `env:"DB_HOST" env-default:"localhost"`
+	DBPort                 int           `env:"DB_PORT" env-default:"5432"`
+	DBUser                 string        `env:"DB_USER" env-default:"helmsman"`
+	DBPassword             string        `env:"DB_PASSWORD"`
+	DBName                 string        `env:"DB_NAME" env-default:"helmsman"`
+	DBSSLMode              string        `env:"DB_SSL_MODE" env-default:"disable"`
+	DBSSLRootCert          string        `env:"DB_SSL_ROOT_CERT"`
+	RedisHost              string        `env:"REDIS_HOST" env-default:"localhost"`
+	RedisPort              int           `env:"REDIS_PORT" env-default:"6379"`
+	JWTSecret              string        `env:"JWT_SECRET"`
+	JWTExpiry              time.Duration `env:"JWT_EXPIRY" env-default:"1h"`
+	JWTIssuer              string        `env:"JWT_ISSUER" env-default:"helmsman-auth"`
+	JWTAudience            string        `env:"JWT_AUDIENCE" env-default:"helmsman"`
+	HTTPMaxBodyBytes       int64         `env:"HTTP_MAX_BODY_BYTES" env-default:"1048576"`
+	HTTPRatePerMinute      int           `env:"HTTP_RATE_PER_MINUTE" env-default:"120"`
+	HTTPRateBurst          int           `env:"HTTP_RATE_BURST" env-default:"30"`
+	SSHKnownHostsFile      string        `env:"SSH_KNOWN_HOSTS_FILE"`
+	ExecutionEnabled       bool          `env:"EXECUTION_ENABLED" env-default:"false"`
+	ExecutionInventoryFile string        `env:"EXECUTION_INVENTORY_FILE"`
+	AllowLegacyApply       bool          `env:"ALLOW_LEGACY_APPLY" env-default:"false"`
+	OIDCIssuer             string        `env:"OIDC_ISSUER"`
+	OIDCClientID           string        `env:"OIDC_CLIENT_ID"`
+	OIDCClientSecret       string        `env:"OIDC_CLIENT_SECRET"`
+	OIDCCallbackURL        string        `env:"OIDC_CALLBACK_URL"`
+	OIDCFrontendURL        string        `env:"OIDC_FRONTEND_URL"`
+	OIDCAllowLoopbackHTTP  bool          `env:"OIDC_ALLOW_LOOPBACK_HTTP" env-default:"false"`
+	portConfigured         bool
+}
+
+type environment struct {
+	Config
+	JWTSecretFile        string `env:"JWT_SECRET_FILE"`
+	DBPasswordFile       string `env:"DB_PASSWORD_FILE"`
+	OIDCClientSecretFile string `env:"OIDC_CLIENT_SECRET_FILE"`
+	PortSource           string `env:"PORT"`
+	SSLModeSource        string `env:"DB_SSL_MODE"`
 }
 
 func Load() (*Config, error) {
-	secret, err := readSecret("JWT_SECRET")
+	var input environment
+	if err := envconfig.Read(&input); err != nil {
+		return nil, err
+	}
+	cfg := &input.Config
+	cfg.portConfigured = input.PortSource != ""
+	if cfg.Env == "production" && input.SSLModeSource == "" {
+		cfg.DBSSLMode = "verify-full"
+	}
+	var err error
+	cfg.JWTSecret, err = resolveSecret("JWT_SECRET", cfg.JWTSecret, input.JWTSecretFile)
 	if err != nil {
 		return nil, err
 	}
-	if err := auth.ValidateSecret(secret); err != nil {
+	if err = auth.ValidateSecret(cfg.JWTSecret); err != nil {
 		return nil, err
 	}
-	password, err := readSecret("DB_PASSWORD")
+	cfg.DBPassword, err = resolveSecret("DB_PASSWORD", cfg.DBPassword, input.DBPasswordFile)
 	if err != nil {
 		return nil, err
 	}
-	cfg := &Config{
-		AppName: getEnv("APP_NAME", "helmsman"), AppVersion: getEnv("APP_VERSION", "1.0.0"),
-		Env:    getEnv("ENV", "development"),
-		DBHost: getEnv("DB_HOST", "localhost"), DBUser: getEnv("DB_USER", "helmsman"),
-		DBPassword: password, DBName: getEnv("DB_NAME", "helmsman"),
-		RedisHost: getEnv("REDIS_HOST", "localhost"), JWTSecret: secret,
-		JWTIssuer: getEnv("JWT_ISSUER", "helmsman-auth"), JWTAudience: getEnv("JWT_AUDIENCE", "helmsman"),
-		SSHKnownHostsFile: os.Getenv("SSH_KNOWN_HOSTS_FILE"),
+	cfg.OIDCClientSecret, err = resolveSecret("OIDC_CLIENT_SECRET", cfg.OIDCClientSecret, input.OIDCClientSecretFile)
+	if err != nil {
+		return nil, err
 	}
-	for _, field := range []struct {
-		key      string
-		fallback int
-		dst      *int
-	}{
-		{"PORT", 8080, &cfg.Port}, {"DB_PORT", 5432, &cfg.DBPort}, {"REDIS_PORT", 6379, &cfg.RedisPort},
-		{"HTTP_RATE_PER_MINUTE", 120, &cfg.HTTPRatePerMinute}, {"HTTP_RATE_BURST", 30, &cfg.HTTPRateBurst},
+	for key, value := range map[string]int{
+		"PORT": cfg.Port, "DB_PORT": cfg.DBPort, "REDIS_PORT": cfg.RedisPort,
+		"HTTP_RATE_PER_MINUTE": cfg.HTTPRatePerMinute, "HTTP_RATE_BURST": cfg.HTTPRateBurst,
 	} {
-		value := field.fallback
-		if raw := os.Getenv(field.key); raw != "" {
-			value, err = strconv.Atoi(raw)
-			if err != nil {
-				return nil, fmt.Errorf("%s must be a positive integer", field.key)
-			}
-		}
 		if value <= 0 {
-			return nil, fmt.Errorf("%s must be a positive integer", field.key)
+			return nil, fmt.Errorf("%s must be a positive integer", key)
 		}
-		*field.dst = value
 	}
 	if cfg.Port > 65535 || cfg.DBPort > 65535 || cfg.RedisPort > 65535 {
 		return nil, fmt.Errorf("ports must be between 1 and 65535")
 	}
-	cfg.HTTPMaxBodyBytes = 1 << 20
-	if raw := os.Getenv("HTTP_MAX_BODY_BYTES"); raw != "" {
-		cfg.HTTPMaxBodyBytes, err = strconv.ParseInt(raw, 10, 64)
-		if err != nil || cfg.HTTPMaxBodyBytes <= 0 || cfg.HTTPMaxBodyBytes > 16<<20 {
-			return nil, fmt.Errorf("HTTP_MAX_BODY_BYTES must be between 1 and 16777216")
-		}
+	if cfg.HTTPMaxBodyBytes <= 0 || cfg.HTTPMaxBodyBytes > 16<<20 {
+		return nil, fmt.Errorf("HTTP_MAX_BODY_BYTES must be between 1 and 16777216")
 	}
-	for key, dst := range map[string]*bool{"EXECUTION_ENABLED": &cfg.ExecutionEnabled, "ALLOW_LEGACY_APPLY": &cfg.AllowLegacyApply} {
-		if raw := os.Getenv(key); raw != "" {
-			value, e := strconv.ParseBool(raw)
-			if e != nil {
-				return nil, fmt.Errorf("%s must be true or false", key)
-			}
-			*dst = value
-		}
-	}
-	cfg.ExecutionInventoryFile = os.Getenv("EXECUTION_INVENTORY_FILE")
 	if cfg.ExecutionEnabled && cfg.ExecutionInventoryFile == "" {
 		return nil, fmt.Errorf("EXECUTION_INVENTORY_FILE is required when execution is enabled")
 	}
 	if cfg.AllowLegacyApply && cfg.Env != "development" {
 		return nil, fmt.Errorf("legacy apply is allowed only in development")
 	}
-	cfg.DBSSLMode = getEnv("DB_SSL_MODE", "disable")
-	if cfg.Env == "production" {
-		cfg.DBSSLMode = getEnv("DB_SSL_MODE", "verify-full")
-	}
-	cfg.DBSSLRootCert = os.Getenv("DB_SSL_ROOT_CERT")
 	switch cfg.DBSSLMode {
 	case "disable", "require", "verify-ca", "verify-full":
 	default:
 		return nil, fmt.Errorf("invalid DB_SSL_MODE")
 	}
-	cfg.JWTExpiry = time.Hour
-	if raw := os.Getenv("JWT_EXPIRY"); raw != "" {
-		cfg.JWTExpiry, err = time.ParseDuration(raw)
-		if err != nil || cfg.JWTExpiry < time.Minute || cfg.JWTExpiry > 24*time.Hour {
-			return nil, fmt.Errorf("JWT_EXPIRY must be between 1m and 24h")
-		}
+	if cfg.JWTExpiry < time.Minute || cfg.JWTExpiry > 24*time.Hour {
+		return nil, fmt.Errorf("JWT_EXPIRY must be between 1m and 24h")
 	}
 	return cfg, nil
 }
@@ -136,10 +123,7 @@ func (c *Config) ValidateDatabase() error {
 	return nil
 }
 
-func ReadSecret(key string) (string, error) { return readSecret(key) }
-
-func readSecret(key string) (string, error) {
-	value, path := os.Getenv(key), os.Getenv(key+"_FILE")
+func resolveSecret(key, value, path string) (string, error) {
 	if value != "" && path != "" {
 		return "", fmt.Errorf("set only one of %s and %s_FILE", key, key)
 	}
@@ -155,13 +139,6 @@ func readSecret(key string) (string, error) {
 		return "", fmt.Errorf("%s_FILE is empty", key)
 	}
 	return value, nil
-}
-
-func getEnv(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return fallback
 }
 
 // DatabaseDSN escapes credentials rather than interpolating them into SQL connection options.
@@ -181,7 +158,7 @@ func (c *Config) DatabaseDSN() string {
 
 func (c *Config) Address(fallback int) string {
 	port := fallback
-	if os.Getenv("PORT") != "" {
+	if c.portConfigured {
 		port = c.Port
 	}
 	return fmt.Sprintf(":%d", port)

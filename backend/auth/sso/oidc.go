@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -44,12 +43,12 @@ func allowedURL(raw string, development bool) (*url.URL, error) {
 	return u, nil
 }
 func New(ctx context.Context, db *sql.DB, cfg *config.Config) (*Handler, error) {
-	issuer := os.Getenv("OIDC_ISSUER")
+	issuer := cfg.OIDCIssuer
 	if issuer == "" {
 		return nil, nil
 	}
-	dev := cfg.Env == "development" && os.Getenv("OIDC_ALLOW_LOOPBACK_HTTP") == "true"
-	callback, frontend := os.Getenv("OIDC_CALLBACK_URL"), os.Getenv("OIDC_FRONTEND_URL")
+	dev := cfg.Env == "development" && cfg.OIDCAllowLoopbackHTTP
+	callback, frontend := cfg.OIDCCallbackURL, cfg.OIDCFrontendURL
 	for _, raw := range []string{issuer, callback, frontend} {
 		if _, e := allowedURL(raw, dev); e != nil {
 			return nil, e
@@ -60,14 +59,11 @@ func New(ctx context.Context, db *sql.DB, cfg *config.Config) (*Handler, error) 
 	if callbackURL.Path != "/api/v1/auth/oidc/callback" || (frontendURL.Path != "" && frontendURL.Path != "/") || callbackURL.Scheme != frontendURL.Scheme || callbackURL.Host != frontendURL.Host {
 		return nil, errors.New("OIDC callback must use the frontend origin and /api/v1/auth/oidc/callback")
 	}
-	clientID := os.Getenv("OIDC_CLIENT_ID")
+	clientID := cfg.OIDCClientID
 	if clientID == "" {
 		return nil, errors.New("OIDC_CLIENT_ID is required")
 	}
-	secret, e := config.ReadSecret("OIDC_CLIENT_SECRET")
-	if e != nil {
-		return nil, e
-	}
+	secret := cfg.OIDCClientSecret
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 3 {
 			return errors.New("too many redirects")

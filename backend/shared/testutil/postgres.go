@@ -5,17 +5,23 @@ import (
 	"context"
 	"database/sql"
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/envconfig"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
 	"github.com/lib/pq"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 )
 
 func Database(t testing.TB) *sql.DB {
 	t.Helper()
-	dsn := os.Getenv("HELMSMAN_TEST_DATABASE_URL")
+	var settings struct {
+		DSN string `env:"HELMSMAN_TEST_DATABASE_URL"`
+	}
+	if err := envconfig.Read(&settings); err != nil {
+		t.Fatal(err)
+	}
+	dsn := settings.DSN
 	if dsn == "" {
 		t.Skip("HELMSMAN_TEST_DATABASE_URL is required for PostgreSQL integration tests")
 	}

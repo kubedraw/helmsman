@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
-	"log/slog"
+	"go.uber.org/zap"
 	"os"
 	"os/signal"
 	"syscall"
@@ -21,41 +21,43 @@ import (
 )
 
 func main() {
+	logger.New("production")
+	defer func() { _ = zap.L().Sync() }()
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("Invalid configuration", "error", err)
+		zap.L().Error("Invalid configuration", zap.Error(err))
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Info("Starting storage service",
-		slog.String("app", cfg.AppName),
-		slog.String("version", cfg.AppVersion),
-		slog.String("env", cfg.Env),
+		zap.String("app", cfg.AppName),
+		zap.String("version", cfg.AppVersion),
+		zap.String("env", cfg.Env),
 	)
 
 	if err := cfg.ValidateDatabase(); err != nil {
-		log.Error("Invalid database configuration", "error", err)
+		log.Error("Invalid database configuration", zap.Error(err))
 		os.Exit(1)
 	}
 	connStr := cfg.DatabaseDSN()
 
 	db, err := sql.Open("postgres", connStr)
 	if err != nil {
-		log.Error("Failed to connect to database", slog.Any("error", err))
+		log.Error("Failed to connect to database", zap.Error(err))
 		os.Exit(1)
 	}
 	defer db.Close()
 	httpx.ConfigureDatabase(db)
 
 	if err := db.PingContext(ctx); err != nil {
-		log.Error("Database ping failed", slog.Any("error", err))
+		log.Error("Database ping failed", zap.Error(err))
 		os.Exit(1)
 	}
 	log.Info("Connected to PostgreSQL")
 	if err := migrations.Apply(ctx, db); err != nil {
-		log.Error("Database migration failed", "error", err)
+		log.Error("Database migration failed", zap.Error(err))
 		os.Exit(1)
 	}
 	log.Info("Database schema is up to date")
@@ -68,11 +70,11 @@ func main() {
 	httpHandler := middleware.Stack(cfg, log, mux)
 
 	addr := cfg.Address(8080)
-	log.Info("Server starting", slog.String("address", addr))
+	log.Info("Server starting", zap.String("address", addr))
 
 	lifecycle := httpx.NewLifecycle(db)
 	if err := httpx.Serve(ctx, httpx.NewServer(addr, lifecycle.Handler(httpHandler)), lifecycle); err != nil {
-		log.Error("Server failed", slog.Any("error", err))
+		log.Error("Server failed", zap.Error(err))
 		os.Exit(1)
 	}
 }
