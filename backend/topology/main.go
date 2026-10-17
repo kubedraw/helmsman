@@ -53,8 +53,8 @@ func newRouter(cfg *config.Config) http.Handler {
 
 	mux.HandleFunc("GET /health", httpx.HealthHandler("topology"))
 
-	mux.Handle("POST /api/v1/validate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(topologyHandler.Validate)))
-	mux.Handle("POST /api/v1/analyze", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(topologyHandler.Analyze)))
+	mux.Handle("POST /api/v1/validate", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience, cfg.BrowserOrigin)(http.HandlerFunc(topologyHandler.Validate)))
+	mux.Handle("POST /api/v1/analyze", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience, cfg.BrowserOrigin)(http.HandlerFunc(topologyHandler.Analyze)))
 
 	return mux
 }

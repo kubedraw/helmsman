@@ -1,3 +1,4 @@
+import { mockBrowserSession } from "./session-fixture.mjs"
 import { test, expect } from "@playwright/test"
 import { analysisResponse } from "./analysis-fixture.mjs"
 import { readFileSync } from "node:fs"
@@ -6,13 +7,10 @@ const baseCatalog = JSON.parse(readFileSync(new URL("../../backend/shared/catalo
 async function setup(page, catalog = structuredClone(baseCatalog), failFirst = false) {
   const errors = []
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.addInitScript(() => {
-    const now = Math.floor(Date.now() / 1000)
-    const id = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
-    localStorage.setItem("helmsman_token", "header." + btoa(JSON.stringify({ user_id: id, sub: id, email: "catalog@example.com", role: "editor", iat: now - 10, exp: now + 3600 })) + ".signature")
-  })
+  const browserSession = mockBrowserSession("editor")
   let calls = 0
   await page.route("**/api/v1/**", async (route) => {
+    if (await browserSession(route)) return
     if (new URL(route.request().url()).pathname === "/api/v1/execution/capabilities") return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({enabled:false})})
     if (route.request().url().endsWith("/api/v1/analyze")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(analysisResponse(route.request().postDataJSON().topology)) })
     if (!route.request().url().endsWith("/api/v1/catalog")) throw new Error("Unexpected API request")

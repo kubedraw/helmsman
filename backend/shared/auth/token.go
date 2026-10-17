@@ -38,6 +38,16 @@ func ValidateSecret(secret string) error {
 }
 
 func IssueToken(secret, issuer, audience, userID, email, role string, expiry time.Duration, sessionVersion int64) (string, error) {
+	return issueToken(secret, issuer, audience, userID, email, role, expiry, sessionVersion, "")
+}
+func IssueBrowserToken(secret, issuer, audience, userID, email, role string, expiry time.Duration, sessionVersion int64, sessionID string) (string, error) {
+	id, err := uuid.Parse(sessionID)
+	if err != nil || id == uuid.Nil {
+		return "", fmt.Errorf("invalid browser session ID")
+	}
+	return issueToken(secret, issuer, audience, userID, email, role, expiry, sessionVersion, sessionID)
+}
+func issueToken(secret, issuer, audience, userID, email, role string, expiry time.Duration, sessionVersion int64, sessionID string) (string, error) {
 	if err := ValidateSecret(secret); err != nil {
 		return "", err
 	}
@@ -52,7 +62,7 @@ func IssueToken(secret, issuer, audience, userID, email, role string, expiry tim
 	claims := Claims{
 		UserID: userID, Email: email, Role: role, SessionVersion: sessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer: issuer, Subject: userID, Audience: jwt.ClaimStrings{audience},
+			ID: sessionID, Issuer: issuer, Subject: userID, Audience: jwt.ClaimStrings{audience},
 			ExpiresAt: jwt.NewNumericDate(now.Add(expiry)), IssuedAt: jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),
 		},
@@ -81,6 +91,12 @@ func ParseToken(raw, secret, issuer, audience string) (*Claims, error) {
 		claims.ExpiresAt == nil || !claims.ExpiresAt.After(claims.IssuedAt.Time) ||
 		(claims.APITokenID == "" && claims.SessionVersion < 1) {
 		return nil, fmt.Errorf("invalid token claims")
+	}
+	if claims.ID != "" {
+		id, err := uuid.Parse(claims.ID)
+		if err != nil || id == uuid.Nil {
+			return nil, fmt.Errorf("invalid session ID")
+		}
 	}
 	return claims, nil
 }

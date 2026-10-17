@@ -1,9 +1,9 @@
 import type { components } from "./api.generated"
-import { getToken, clearToken } from "./auth.ts"
+import { clearSession } from "./auth.ts"
 import { requestJSON } from "./http.ts"
 export type Team = components["schemas"]["Team"]
 export type TeamMember = components["schemas"]["TeamMember"]
-const auth = () => ({ token: getToken(), onUnauthorized: clearToken })
+const auth = () => ({ onUnauthorized: clearSession })
 export const listTeams = () => requestJSON<Team[]>("/api/v1/teams", auth())
 export const createTeam = (name: string) => requestJSON<Team>("/api/v1/teams", { ...auth(), method: "POST", body: JSON.stringify({ name }) })
 export const listMembers = (id: string) => requestJSON<TeamMember[]>("/api/v1/teams/{id}/members", { ...auth(), pathParams: { id } })

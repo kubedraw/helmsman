@@ -12,7 +12,7 @@ import (
 func (h *ProjectHandler) Routes(cfg *config.Config, stores ...*templates.Store) http.Handler {
 	mux := httpx.NewRouter()
 	mux.HandleFunc("GET /health", httpx.HealthHandler("storage"))
-	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
+	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience, cfg.BrowserOrigin)
 	write := func(fn http.HandlerFunc) http.Handler {
 		return protect(middleware.RequireRoles(auth.RoleEditor, auth.RoleAdmin)(fn))
 	}

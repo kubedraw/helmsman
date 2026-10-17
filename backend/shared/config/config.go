@@ -14,6 +14,7 @@ import (
 )
 
 type Config struct {
+	BrowserOrigin          string        `env:"BROWSER_ORIGIN"`
 	AppName                string        `env:"APP_NAME" env-default:"helmsman"`
 	AppVersion             string        `env:"APP_VERSION" env-default:"1.0.0"`
 	Env                    string        `env:"ENV" env-default:"development"`
@@ -106,6 +107,10 @@ func Load() (*Config, error) {
 	case "disable", "require", "verify-ca", "verify-full":
 	default:
 		return nil, fmt.Errorf("invalid DB_SSL_MODE")
+	}
+	cfg.BrowserOrigin, err = auth.NormalizeBrowserOrigin(cfg.BrowserOrigin, cfg.Env)
+	if err != nil {
+		return nil, err
 	}
 	if cfg.JWTExpiry < time.Minute || cfg.JWTExpiry > 24*time.Hour {
 		return nil, fmt.Errorf("JWT_EXPIRY must be between 1m and 24h")

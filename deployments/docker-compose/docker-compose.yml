@@ -12,6 +12,7 @@ x-runtime: &runtime
   pids_limit: 128
 x-env: &env
   ENV: development
+  BROWSER_ORIGIN: ${BROWSER_ORIGIN:-http://localhost:${FRONTEND_PORT:-3001}}
   JWT_SECRET_FILE: /run/secrets/jwt_secret
   JWT_ISSUER: helmsman-auth
   JWT_AUDIENCE: helmsman

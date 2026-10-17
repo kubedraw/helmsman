@@ -1,3 +1,4 @@
+import { mockBrowserSession } from "./session-fixture.mjs"
 import { test, expect } from "@playwright/test"
 import { analysisResponse } from "./analysis-fixture.mjs"
 import { readFileSync } from "node:fs"
@@ -14,13 +15,9 @@ async function fixture(page, { role = "editor", projects = [] } = {}) {
   const errors = []
   let failSave = false
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.addInitScript(({ role, userId }) => {
-    const now = Math.floor(Date.now() / 1000)
-    const claims = { user_id: userId, sub: userId, email: "browser@example.com", role, iat: now - 10, exp: now + 3600 }
-    // UI identity fixture only. Every API request is intercepted below.
-    localStorage.setItem("helmsman_token", "header." + btoa(JSON.stringify(claims)) + ".signature")
-  }, { role, userId })
+  const browserSession = mockBrowserSession(role)
   await page.route("**/api/v1/**", async (route) => {
+    if (await browserSession(route)) return
     if (new URL(route.request().url()).pathname === "/api/v1/execution/capabilities") return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({enabled:false})})
     const request = route.request()
     const path = new URL(request.url()).pathname

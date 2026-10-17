@@ -1,9 +1,9 @@
 import type { components } from "./api.generated"
-import { getToken, clearToken } from "./auth.ts"
+import { clearSession } from "./auth.ts"
 import { requestJSON } from "./http.ts"
 export type SavedTemplate = components["schemas"]["SavedTemplate"]
 export type SaveTemplateRequest = components["schemas"]["SaveTemplateRequest"]
-const auth = () => ({ token: getToken(), onUnauthorized: clearToken })
+const auth = () => ({ onUnauthorized: clearSession })
 export const listTemplates = () => requestJSON<SavedTemplate[]>("/api/v1/templates", auth())
 export const getTemplate = (id: string) => requestJSON<SavedTemplate>("/api/v1/templates/{id}", { ...auth(), pathParams: { id } })
 export const saveTemplate = (request: SaveTemplateRequest, id?: string) => requestJSON<SavedTemplate>(

@@ -1,6 +1,7 @@
+import { getCSRF, sessionRevision } from "./session-state.ts"
 import type { components, paths } from "./api.generated"
 
-export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "/api/v1").replace(/\/+$/, "")
+export const API_BASE = "/api/v1"
 export type ApiPath = Exclude<keyof paths, "/health" | "/api/v1/openapi.yaml">
 type FieldError = components["schemas"]["FieldError"]
 type ErrorCode = components["schemas"]["ErrorCode"]
@@ -22,24 +23,24 @@ export class ApiError extends Error {
 }
 
 interface JSONRequestOptions extends RequestInit {
-  token?: string | null
   onUnauthorized?: () => void
   pathParams?: Record<string, string>
 }
 
 export async function requestJSON<T>(path: ApiPath, options: JSONRequestOptions = {}): Promise<T> {
-  const { token, onUnauthorized, pathParams, ...init } = options
+  const { onUnauthorized, pathParams, ...init } = options
   const headers = new Headers(init.headers)
   headers.set("Accept", "application/json")
   if (init.body != null) headers.set("Content-Type", "application/json")
-  if (token) headers.set("Authorization", "Bearer " + token)
+  if (!["GET","HEAD","OPTIONS"].includes((init.method ?? "GET").toUpperCase()) && !headers.has("X-Helmsman-CSRF") && getCSRF()) headers.set("X-Helmsman-CSRF",getCSRF())
   const relativePath = path.slice("/api/v1".length).replace(/\{(\w+)\}/g, (_, name: string) => {
     const value = pathParams?.[name]
     if (value === undefined) throw new Error("Missing API path parameter: " + name)
     return encodeURIComponent(value)
   })
-  const response = await fetch(API_BASE + relativePath, { ...init, headers })
-  if (response.status === 401) onUnauthorized?.()
+  const revision = sessionRevision()
+  const response = await fetch(API_BASE + relativePath, { ...init, headers, credentials: "same-origin", cache: "no-store" })
+  if (response.status === 401 && revision === sessionRevision()) onUnauthorized?.()
   if (response.status === 204) return undefined as T
 
   const text = await response.text()

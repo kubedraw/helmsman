@@ -6,7 +6,7 @@ import {join} from "node:path"
 import assert from "node:assert/strict"
 const require=createRequire(new URL("../frontend/package.json",import.meta.url))
 const YAML=require("yaml"),helm=process.env.HELM_BIN||"helm",chart="deployments/helm/helmsman"
-function run(args,ok=true){const r=spawnSync(helm,args,{encoding:"utf8"});if(r.error)throw r.error;if(ok)assert.equal(r.status,0,r.stderr+r.stdout);else assert.notEqual(r.status,0,"invalid values accepted");return r.stdout}
+function run(args,ok=true){const r=spawnSync(helm,args,{encoding:"utf8"});if(r.error)throw r.error;if(ok)assert.equal(r.status,0,r.stderr+r.stdout);else assert.notEqual(r.status,0,"invalid values accepted");return r.stdout.replace(/\r\n/g,"\n")}
 run(["lint",chart,"--strict"])
 const rendered=run(["template","helmsman",chart,"--namespace","helmsman"])
 const snapshot="deployments/kubernetes/helmsman.yaml"

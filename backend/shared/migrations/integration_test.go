@@ -71,7 +71,7 @@ func TestPostgresFreshDatabaseConcurrentStartupAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 10 {
+	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 11 {
 		t.Fatalf("count=%d err=%v", count, err)
 	}
 	if _, err := db.Exec("INSERT INTO users (email,password) VALUES ('fresh@example.com','test-hash')"); err != nil {
@@ -126,7 +126,8 @@ func TestPostgresAdoptsLegacyRowsWithoutLosingGraph(t *testing.T) {
 	if string(actualJSON) != string(originalJSON) {
 		t.Fatal("legacy topology changed")
 	}
-	if err := db.QueryRow("SELECT role,password FROM users").Scan(&role, &password); err != nil || role != "editor" || password != "unchanged-hash" {
+	var sessionVersion int64
+	if err := db.QueryRow("SELECT role,password,session_version FROM users").Scan(&role, &password, &sessionVersion); err != nil || role != "editor" || password != "unchanged-hash" || sessionVersion != 2 {
 		t.Fatal("legacy credentials changed")
 	}
 }

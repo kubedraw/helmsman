@@ -1,5 +1,6 @@
+import { sessionRevision } from "./session-state.ts"
 import type { components } from "./api.generated"
-import { getToken, clearToken } from "./auth.ts"
+import { clearSession } from "./auth.ts"
 import { requestJSON, API_BASE, ApiError } from "./http.ts"
 
 export type Job = components["schemas"]["Job"]
@@ -10,7 +11,7 @@ export type JobEvent = components["schemas"]["JobEvent"]
 export type JobResult = components["schemas"]["JobResult"]
 export type RunArtifact = components["schemas"]["RunArtifact"]
 export const terminalJob = (status: string) => ["succeeded", "failed", "cancelled", "interrupted"].includes(status)
-const auth = () => ({ token: getToken(), onUnauthorized: clearToken })
+const auth = () => ({ onUnauthorized: clearSession })
 export const listJobs = (signal?: AbortSignal) => requestJSON<Job[]>("/api/v1/jobs", { ...auth(), signal })
 export const getJob = (id: string, signal?: AbortSignal) => requestJSON<Job>("/api/v1/jobs/{id}", { ...auth(), signal, pathParams: { id } })
 export const cancelJob = (id: string) => requestJSON<Job>("/api/v1/jobs/{id}/cancel", { ...auth(), method: "POST", pathParams: { id } })
@@ -20,8 +21,9 @@ export const createJob = (projectId: string, revision: number, mode: "simulation
   requestJSON<Job>("/api/v1/jobs", { ...auth(), method: "POST", body: JSON.stringify({ project_id: projectId, graph_revision: revision, mode, ...(mode === "execution" ? { timeout_seconds: 7200 } : {}) }) })
 
 async function checkedFetch(url: string, signal?: AbortSignal) {
-  const response = await fetch(url, { headers: { Authorization: "Bearer " + getToken() }, signal })
-  if (response.status === 401) clearToken()
+  const revision = sessionRevision()
+  const response = await fetch(url, { credentials:"same-origin",cache:"no-store", signal })
+  if (response.status === 401 && revision === sessionRevision()) clearSession()
   if (!response.ok) throw new ApiError("Run request failed (HTTP " + response.status + ")", response.status, "http_error", response.headers.get("X-Request-ID"))
   return response
 }

@@ -11,7 +11,7 @@ import (
 
 func clearConfig(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"JWT_SECRET", "JWT_SECRET_FILE", "DB_PASSWORD", "DB_PASSWORD_FILE", "PORT", "DB_PORT", "REDIS_PORT", "HTTP_RATE_PER_MINUTE", "HTTP_RATE_BURST", "HTTP_MAX_BODY_BYTES", "JWT_EXPIRY", "JWT_ISSUER", "JWT_AUDIENCE", "ENV", "DB_SSL_MODE", "DB_SSL_ROOT_CERT", "EXECUTION_ENABLED", "EXECUTION_INVENTORY_FILE", "ALLOW_LEGACY_APPLY", "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_CLIENT_SECRET_FILE", "OIDC_CALLBACK_URL", "OIDC_FRONTEND_URL", "OIDC_ALLOW_LOOPBACK_HTTP"} {
+	for _, name := range []string{"JWT_SECRET", "JWT_SECRET_FILE", "DB_PASSWORD", "DB_PASSWORD_FILE", "PORT", "DB_PORT", "REDIS_PORT", "HTTP_RATE_PER_MINUTE", "HTTP_RATE_BURST", "HTTP_MAX_BODY_BYTES", "JWT_EXPIRY", "JWT_ISSUER", "JWT_AUDIENCE", "ENV", "DB_SSL_MODE", "DB_SSL_ROOT_CERT", "EXECUTION_ENABLED", "EXECUTION_INVENTORY_FILE", "ALLOW_LEGACY_APPLY", "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_CLIENT_SECRET_FILE", "OIDC_CALLBACK_URL", "OIDC_FRONTEND_URL", "OIDC_ALLOW_LOOPBACK_HTTP", "BROWSER_ORIGIN"} {
 		before, exists := os.LookupEnv(name)
 		t.Cleanup(func() {
 			if exists {
@@ -81,7 +81,7 @@ func TestSecretsRequiredAndFileConfiguration(t *testing.T) {
 
 func TestInvalidConfiguration(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
-		{"PORT", "70000"}, {"DB_PORT", "0"}, {"HTTP_MAX_BODY_BYTES", "0"}, {"HTTP_MAX_BODY_BYTES", "16777217"},
+		{"BROWSER_ORIGIN", "https://user:password@app.example.test"}, {"BROWSER_ORIGIN", "https://app.example.test/path"}, {"PORT", "70000"}, {"DB_PORT", "0"}, {"HTTP_MAX_BODY_BYTES", "0"}, {"HTTP_MAX_BODY_BYTES", "16777217"},
 		{"HTTP_RATE_PER_MINUTE", "-1"}, {"HTTP_RATE_BURST", "bad"}, {"JWT_EXPIRY", "0"}, {"JWT_EXPIRY", "25h"},
 	} {
 		t.Run(tc.key+tc.value, func(t *testing.T) {
@@ -100,6 +100,7 @@ func TestProductionDatabaseRequiresVerifiedTLS(t *testing.T) {
 	t.Setenv("JWT_SECRET", strings.Repeat("a", 48))
 	t.Setenv("DB_PASSWORD", strings.Repeat("b", 32))
 	t.Setenv("ENV", "production")
+	t.Setenv("BROWSER_ORIGIN", "https://helmsman.example.test")
 	cfg, e := Load()
 	if e != nil || cfg.DBSSLMode != "verify-full" || cfg.ValidateDatabase() != nil {
 		t.Fatal(cfg, e)
@@ -151,7 +152,7 @@ func TestTypedEnvironmentPortOverrideAndOIDCSecrets(t *testing.T) {
 }
 
 func TestInvalidTypedEnvironmentDoesNotExposeValues(t *testing.T) {
-	for _, key := range []string{"PORT", "JWT_EXPIRY", "EXECUTION_ENABLED", "OIDC_ALLOW_LOOPBACK_HTTP"} {
+	for _, key := range []string{"PORT", "JWT_EXPIRY", "EXECUTION_ENABLED", "OIDC_ALLOW_LOOPBACK_HTTP", "BROWSER_ORIGIN"} {
 		t.Run(key, func(t *testing.T) {
 			clearConfig(t)
 			t.Setenv("JWT_SECRET", strings.Repeat("a", 48))

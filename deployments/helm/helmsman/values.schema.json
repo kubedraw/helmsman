@@ -135,6 +135,10 @@
         "rateBurst": {
           "type": "integer",
           "minimum": 1
+        },
+        "browserOrigin": {
+          "type": "string",
+          "pattern": "^$|^https://[^/?#@]+/?$"
         }
       },
       "required": [

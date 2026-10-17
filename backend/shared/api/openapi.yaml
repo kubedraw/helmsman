@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.5.0
+  version: 1.6.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
     missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
@@ -10,6 +10,7 @@ servers:
   - url: /
 security:
   - bearerAuth: []
+  - browserCookie: []
 paths:
   /health:
     get:
@@ -74,6 +75,50 @@ paths:
                 $ref: "#/components/schemas/LoginResponse"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/auth/session:
+    post:
+      operationId: createBrowserSession
+      summary: Sign in with an HttpOnly browser cookie
+      security: []
+      description: Requires the configured Origin and X-Helmsman-CSRF=login. Returns no JWT.
+      parameters:
+        - {in: header, name: Origin, required: true, schema: {type: string}}
+        - {in: header, name: X-Helmsman-CSRF, required: true, schema: {type: string, enum: [login]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LoginRequest"}
+      responses:
+        "200":
+          description: Browser session created; Set-Cookie is HttpOnly, host-only and SameSite=Lax, Secure on HTTPS.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BrowserSession"}
+        default: {$ref: "#/components/responses/Error"}
+    get:
+      operationId: getBrowserSession
+      summary: Get the current browser identity and CSRF token
+      security: [{browserCookie: []}]
+      x-roles: [viewer, editor, admin]
+      responses:
+        "200":
+          description: Current browser session; never cached.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BrowserSession"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: deleteBrowserSession
+      summary: Revoke the current browser session and clear its cookie
+      security: [{browserCookie: []}]
+      x-roles: [viewer, editor, admin]
+      parameters:
+        - {in: header, name: Origin, required: true, schema: {type: string}}
+        - {in: header, name: X-Helmsman-CSRF, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Session revoked and cookie cleared}
+        default: {$ref: "#/components/responses/Error"}
   /api/v1/projects:
     get:
       operationId: listProjects
@@ -756,6 +801,11 @@ paths:
           $ref: '#/components/responses/Error'
 components:
   securitySchemes:
+    browserCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-helmsman_session
+      description: HTTPS cookie; development HTTP uses helmsman_session. Cookie mutations also require the configured Origin and session-bound X-Helmsman-CSRF header.
     bearerAuth:
       type: http
       scheme: bearer
@@ -1032,6 +1082,22 @@ components:
         - id
         - email
         - role
+    SessionUser:
+      type: object
+      additionalProperties: false
+      required: [id, email, role, expires_at]
+      properties:
+        id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
+        email: {type: string, format: email, x-go-type: string}
+        role: {$ref: "#/components/schemas/Role"}
+        expires_at: {type: string, format: date-time}
+    BrowserSession:
+      type: object
+      additionalProperties: false
+      required: [user, csrf_token]
+      properties:
+        user: {$ref: "#/components/schemas/SessionUser"}
+        csrf_token: {type: string, pattern: "^[A-Za-z0-9_-]{43}$", x-go-name: CSRFToken}
     LoginResponse:
       type: object
       additionalProperties: false

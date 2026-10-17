@@ -53,7 +53,7 @@ func newRouter(cfg *config.Config) http.Handler {
 
 	mux.HandleFunc("GET /health", httpx.HealthHandler("catalog"))
 
-	mux.Handle("GET /api/v1/catalog", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)(http.HandlerFunc(catalogHandler.GetCatalog)))
+	mux.Handle("GET /api/v1/catalog", middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience, cfg.BrowserOrigin)(http.HandlerFunc(catalogHandler.GetCatalog)))
 
 	return mux
 }

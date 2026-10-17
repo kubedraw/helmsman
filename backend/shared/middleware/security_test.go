@@ -214,6 +214,9 @@ func TestLoginBurstDoesNotBlockCredentialManagement(t *testing.T) {
 			t.Fatal("initial login blocked")
 		}
 	}
+	if send("POST", "/api/v1/auth/session") != 429 {
+		t.Fatal("browser login bypassed brute-force limiter")
+	}
 	if send("POST", "/api/v1/auth/register") != 429 {
 		t.Fatal("password endpoints do not share brute-force limit")
 	}

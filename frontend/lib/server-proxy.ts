@@ -16,7 +16,7 @@ export async function proxyAPI(request: Request, path: string[], options: ProxyO
  const limit = options.maxBytes ?? Number(process.env.HTTP_MAX_BODY_BYTES ?? 1048576)
  if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 16777216) return failure(502, "API service configuration unavailable", id)
  const headers = new Headers({ "X-Request-ID": id })
- for (const name of ["Authorization", "Cookie", "Content-Type", "Accept", "Last-Event-ID"]) { const value = request.headers.get(name); if (value !== null) headers.set(name, value) }
+ for (const name of ["Authorization", "Cookie", "Content-Type", "Accept", "Last-Event-ID", "Origin", "X-Helmsman-CSRF", "Sec-Fetch-Site"]) { const value = request.headers.get(name); if (value !== null) headers.set(name, value) }
  let body: Uint8Array<ArrayBuffer> | undefined
  if (request.body && request.method !== "GET" && request.method !== "HEAD") {
   if (Number(request.headers.get("Content-Length") ?? 0) > limit) return failure(413, "Request body too large", id)
