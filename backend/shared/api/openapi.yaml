@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.6.0
+  version: 1.7.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
     missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
@@ -1138,6 +1138,7 @@ components:
           type: string
           format: date-time
       required:
+        - revision
         - id
         - name
         - description
@@ -1164,6 +1165,7 @@ components:
     UpdateProjectRequest:
       type: object
       additionalProperties: false
+      required: [expected_revision]
       properties:
         expected_revision: {type: integer, format: int64, minimum: 1}
         name:
@@ -1174,8 +1176,7 @@ components:
           type: string
         topology:
           $ref: "#/components/schemas/StoredTopology"
-      description: Omitted fields stay unchanged; an empty description clears it. topology:null clears the
-        graph.
+      description: expected_revision must match the loaded project revision. A stale revision returns 409 without changing the project. Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph.
     ValidateRequest:
       type: object
       additionalProperties: false

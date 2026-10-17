@@ -230,3 +230,25 @@ func TestWorkerCancellationAndDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestMetadataEditRequiresFreshJobRevision(t *testing.T) {
+	s, user, project := testStore(t)
+	if _, err := s.DB.Exec("UPDATE projects SET description='Changed by another editor' WHERE id=$1", project); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := s.Create(ctx, user, project, 1, "simulation", 60); !errors.Is(err, ErrConflict) {
+		t.Fatal("stale metadata revision captured", err)
+	}
+	job, err := s.Create(ctx, user, project, 2, "simulation", 60)
+	if err != nil || job.GraphRevision != 2 {
+		t.Fatal("fresh snapshot failed", err)
+	}
+	if _, err := s.DB.Exec("UPDATE projects SET name='Later' WHERE id=$1", project); err != nil {
+		t.Fatal(err)
+	}
+	captured, err := s.Get(ctx, job.ID, user)
+	if err != nil || captured.GraphRevision != 2 || string(captured.Topology) != string(job.Topology) {
+		t.Fatal("job snapshot changed", err)
+	}
+}

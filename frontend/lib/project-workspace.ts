@@ -26,6 +26,7 @@ export interface WorkspaceSnapshot {
   error: string | null
   notice: string | null
   baseline: string
+  saveConflict: boolean
   restoreViewport?: Viewport
   viewRevision: number
   teamId: string | null
@@ -35,6 +36,12 @@ export interface WorkspaceSnapshot {
 const defaultAPI: ProjectAPI = { create: createProject, update: updateProject, delete: deleteProject, get: getProject, list: listProjects }
 function browserStorage(): SelectionStorage | undefined {
   try { return typeof window === "undefined" ? undefined : window.localStorage } catch { return undefined }
+}
+
+function requireRevision(project: Project) {
+  if (!Number.isSafeInteger(project.revision) || project.revision < 1) {
+    throw new Error("The server returned an invalid project revision. Your draft has been kept.")
+  }
 }
 
 function message(error: unknown) {
@@ -69,7 +76,7 @@ export class ProjectWorkspace {
     this.state = {
       ...initial, name: "Untitled project", description: "", project: null, projects: [],
       operation: null, error: null, notice: null, viewRevision: 0, teamId: null, teamRole: null,
-      baseline: projectFingerprint("Untitled project", "", initial.nodes, initial.edges),
+      saveConflict: false, baseline: projectFingerprint("Untitled project", "", initial.nodes, initial.edges),
     }
   }
 
@@ -102,7 +109,7 @@ export class ProjectWorkspace {
     this.select(null)
     this.patch({ project: null, teamId: null, teamRole: null, name: template.name, description: template.description,
       nodes: graph.nodes, edges: graph.edges, restoreViewport: graph.viewport,
-      viewRevision: this.state.viewRevision + 1, baseline: "", error: null, notice: "Template loaded as a new draft." })
+      viewRevision: this.state.viewRevision + 1, baseline: "", saveConflict: false, error: null, notice: "Template loaded as a new draft." })
   }
   private select(id: string | null) {
     try {
@@ -111,6 +118,7 @@ export class ProjectWorkspace {
     } catch { /* A blocked localStorage must not prevent saving to the server. */ }
   }
   private activate(project: Project) {
+    requireRevision(project)
     const graph = restoreProjectGraph(project.topology, this.catalog)
     this.camera = graph.viewport
     this.select(project.id)
@@ -118,7 +126,7 @@ export class ProjectWorkspace {
       teamId: project.team_id ?? null, teamRole: project.access_role ?? null,
       project, name: project.name, description: project.description,
       nodes: graph.nodes, edges: graph.edges, restoreViewport: graph.viewport,
-      viewRevision: this.state.viewRevision + 1, error: null, notice: "Project opened.",
+      viewRevision: this.state.viewRevision + 1, error: null, saveConflict: false, notice: "Project opened.",
       baseline: projectFingerprint(project.name, project.description, graph.nodes, graph.edges),
     })
   }
@@ -135,7 +143,7 @@ export class ProjectWorkspace {
     this.camera = undefined
     this.select(null)
     this.patch({ project: null, name: "Untitled project", description: "", nodes: [], edges: [],
-      restoreViewport: undefined, viewRevision: this.state.viewRevision + 1, error: null, notice: "New draft.",
+      restoreViewport: undefined, viewRevision: this.state.viewRevision + 1, error: null, saveConflict: false, notice: "New draft.",
       baseline: projectFingerprint("Untitled project", "", [], []) })
     return true
   }
@@ -189,22 +197,42 @@ export class ProjectWorkspace {
     if (current()) this.activate(project)
   })
 
-  save = async () => {
+  save = () => this.persist(false)
+  saveCopy = () => this.persist(true)
+  private async persist(copy: boolean) {
     if (!this.canWrite) { this.patch({ error: "Only editors and administrators can save projects." }); return false }
+    if (copy && (!this.state.project || !this.state.saveConflict)) return false
+    if (!copy && this.state.saveConflict) {
+      this.patch({ error: "The project changed. Open the server version or save your changes as a copy." })
+      return false
+    }
     return this.run("save", async (signal, current) => {
-      const { name, description, nodes, edges, project } = this.state
+      const { name, description, nodes, edges, project, teamId } = this.state
       const trimmedName = name.trim()
       if (!trimmedName || Array.from(trimmedName).length > 255) throw new Error("Enter a project name with 1 to 255 characters.")
+      const savedName = copy ? Array.from(trimmedName).slice(0, 248).join("") + " (copy)" : trimmedName
       const topology = serializeProjectGraph(nodes, edges, this.camera)
-      const baseline = projectFingerprint(trimmedName, description, nodes, edges)
-      const payload = { name: trimmedName, description, topology }
-      const saved = project
-        ? await this.api.update(project.id, { ...payload, ...(project.revision ? { expected_revision: project.revision } : {}) }, { signal })
-        : await this.api.create({ ...payload, ...(this.state.teamId ? { team_id: this.state.teamId } : {}) }, { signal })
+      const baseline = projectFingerprint(savedName, description, nodes, edges)
+      const payload = { name: savedName, description, topology }
+      if (project) requireRevision(project)
+      let saved: Project
+      try {
+        saved = project && !copy
+          ? await this.api.update(project.id, { ...payload, expected_revision: project.revision }, { signal })
+          : await this.api.create({ ...payload, ...(teamId ? { team_id: teamId } : {}) }, { signal })
+      } catch (error) {
+        if (current() && project && !copy && error instanceof ApiError && error.status === 409) {
+          this.patch({ saveConflict: true })
+        }
+        throw error
+      }
+      requireRevision(saved)
       if (current()) {
         this.select(saved.id)
-        // Never replace the live graph with an older response if it was edited in flight.
-        this.patch({ project: saved, baseline, notice: "Project saved.",
+        // Keep edits made while the request was in flight.
+        this.patch({ project: saved, baseline, saveConflict: false,
+          ...(this.state.name === name ? { name: savedName } : {}),
+          notice: copy ? "Project saved as a separate copy." : "Project saved.",
           projects: [saved, ...this.state.projects.filter((item) => item.id !== saved.id)] })
       }
     })
@@ -220,7 +248,7 @@ export class ProjectWorkspace {
         this.camera = undefined
         this.select(null)
         this.patch({ project: null, name: "Untitled project", description: "", nodes: [], edges: [],
-          restoreViewport: undefined, viewRevision: this.state.viewRevision + 1,
+          restoreViewport: undefined, viewRevision: this.state.viewRevision + 1, saveConflict: false,
           baseline: projectFingerprint("Untitled project", "", [], []) })
       }
       this.patch({ projects, notice: "Project deleted." })

@@ -625,7 +625,7 @@ export interface components {
             team_id?: string;
             access_role?: string;
             /** Format: int64 */
-            revision?: number;
+            revision: number;
             /** Format: uuid */
             id: string;
             name: string;
@@ -646,10 +646,10 @@ export interface components {
             description?: string;
             topology?: components["schemas"]["StoredTopology"];
         };
-        /** @description Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph. */
+        /** @description expected_revision must match the loaded project revision. A stale revision returns 409 without changing the project. Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph. */
         UpdateProjectRequest: {
             /** Format: int64 */
-            expected_revision?: number;
+            expected_revision: number;
             name?: string;
             description?: string;
             topology?: components["schemas"]["StoredTopology"];

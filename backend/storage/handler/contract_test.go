@@ -23,9 +23,9 @@ func TestProjectListReturnsAnEmptyArray(t *testing.T) {
 
 func TestProjectDTOUpdateCanClearDescriptionAndTopology(t *testing.T) {
 	owner, id := uuid.NewString(), uuid.NewString()
-	repo := &fakeProjects{project: &repository.Project{ID: id, UserID: owner, Name: "name", Description: "description", Topology: json.RawMessage("{\"nodes\":[],\"edges\":[]}")}}
+	repo := &fakeProjects{project: &repository.Project{Revision: 1, ID: id, UserID: owner, Name: "name", Description: "description", Topology: json.RawMessage("{\"nodes\":[],\"edges\":[]}")}}
 	endpoint := NewProjectHandler(repo).Routes(projectConfig())
-	w := request(t, endpoint, "PUT", "/api/v1/projects/"+id, "{\"description\":\"\",\"topology\":null}", owner, "editor")
+	w := request(t, endpoint, "PUT", "/api/v1/projects/"+id, "{\"description\":\"\",\"topology\":null,\"expected_revision\":1}", owner, "editor")
 	if w.Code != 200 || repo.project.Description != "" || string(repo.project.Topology) != "null" || repo.project.Name != "name" {
 		t.Fatalf("update lost field presence: %d %s", w.Code, w.Body.String())
 	}

@@ -528,7 +528,7 @@ type Project struct {
 	Description string         `json:"description"`
 	ID          string         `json:"id"`
 	Name        string         `json:"name"`
-	Revision    int64          `json:"revision,omitempty"`
+	Revision    int64          `json:"revision"`
 	Status      string         `json:"status"`
 	TeamID      *string        `json:"team_id,omitempty"`
 	Topology    StoredTopology `json:"topology"`
@@ -677,10 +677,10 @@ type Topology struct {
 	Viewport *Viewport `json:"viewport,omitempty"`
 }
 
-// UpdateProjectRequest Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph.
+// UpdateProjectRequest expected_revision must match the loaded project revision. A stale revision returns 409 without changing the project. Omitted fields stay unchanged; an empty description clears it. topology:null clears the graph.
 type UpdateProjectRequest struct {
 	Description      *string        `json:"description,omitempty"`
-	ExpectedRevision *int64         `json:"expected_revision,omitempty"`
+	ExpectedRevision int64          `json:"expected_revision"`
 	Name             *string        `json:"name,omitempty"`
 	Topology         StoredTopology `json:"topology"`
 }

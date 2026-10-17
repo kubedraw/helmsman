@@ -30,7 +30,7 @@ function initial() {
   }
 }
 function project(graph = serializeProjectGraph(initial().nodes, initial().edges)) {
-  return { id, name: "Saved", description: "Description", user_id: user, topology: graph,
+  return { id, revision: 1, name: "Saved", description: "Description", user_id: user, topology: graph,
     status: "draft", created_at: "2026-10-09T10:00:00Z", updated_at: "2026-10-09T10:00:00Z" }
 }
 function storage() {
@@ -134,6 +134,7 @@ test("UI project lifecycle creates, updates, opens, lists and deletes through th
   assert.equal(await workspace.save(), true)
   assert.equal(calls[1][0], "update")
   assert.equal(calls[1][2].description, "")
+  assert.equal(calls[1][2].expected_revision, 1)
   assert.equal(await workspace.loadList(), true)
   assert.equal(workspace.getSnapshot().projects.length, 1)
   assert.equal(await workspace.openProject(id), true)
@@ -297,4 +298,148 @@ test("a global admin remains read-only in a team where their role is viewer", as
   await workspace.openProject(id)
   assert.equal(workspace.canWrite, false)
   assert.equal(await workspace.save(), false)
+})
+
+
+test("two editors preserve the losing draft and save an independent copy in the same team", async () => {
+  const teamId = "8b0abc58-1df2-4f5e-9f11-9a529ef2c023"
+  let server = { ...project(), team_id: teamId, access_role: "editor" }
+  const copyId = "38d7b9dc-e2a0-4f83-9cdb-16b34d75aabb"
+  const updates = []
+  const copies = []
+  const api = fakeAPI({
+    get: async () => structuredClone(server),
+    update: async (projectId, body) => {
+      updates.push(body)
+      assert.equal(projectId, id)
+      if (body.expected_revision !== server.revision) throw new ApiError("Project changed", 409, "conflict", "conflict-request")
+      server = { ...server, name: body.name, description: body.description, topology: body.topology, revision: server.revision + 1 }
+      return structuredClone(server)
+    },
+    create: async (body) => { copies.push(body); return { ...project(body.topology), ...body, id: copyId, access_role: "editor" } },
+  })
+  const first = new ProjectWorkspace(user, "viewer", initial(), { api, storage: storage() })
+  const savedSelection = storage()
+  const second = new ProjectWorkspace(user, "viewer", initial(), { api, storage: savedSelection })
+  await first.openProject(id); await second.openProject(id)
+  first.setName("First editor")
+  assert.equal(await first.save(), true)
+  second.setName("Second editor")
+  second.setNodes(nodes => nodes.map(node => ({ ...node, position: { x: 321, y: 654 } })))
+  second.setViewport({ x: 5, y: 6, zoom: 1.25 })
+  const before = second.getSnapshot()
+  assert.equal(await second.save(), false)
+  assert.equal(second.getSnapshot().saveConflict, true)
+  assert.equal(second.getSnapshot().project.revision, 1)
+  assert.equal(second.getSnapshot().baseline, before.baseline)
+  assert.equal(second.getSnapshot().nodes, before.nodes)
+  assert.equal(second.getSnapshot().name, "Second editor")
+  assert.match(second.getSnapshot().error, /conflict-request/)
+  assert.equal(server.name, "First editor")
+  assert.equal(server.revision, 2)
+  assert.equal(second.isDirty(), true)
+  assert.equal(await second.save(), false)
+  assert.equal(updates.length, 2, "a conflict must not be retried with a freshly fetched revision")
+  assert.equal(await second.saveCopy(), true)
+  assert.equal(copies[0].team_id, teamId)
+  assert.equal(copies[0].expected_revision, undefined)
+  assert.deepEqual(copies[0].topology.viewport, { x: 5, y: 6, zoom: 1.25 })
+  assert.deepEqual(copies[0].topology.nodes[0].position, { x: 321, y: 654 })
+  assert.equal(second.getSnapshot().project.id, copyId)
+  assert.equal(second.getSnapshot().name, "Second editor (copy)")
+  assert.equal(second.getSnapshot().saveConflict, false)
+  assert.equal(second.isDirty(), false)
+  assert.equal(savedSelection.getItem(key), copyId)
+  assert.equal(server.name, "First editor")
+  assert.equal(server.revision, 2)
+})
+
+test("failed conflict recovery preserves local edits; a confirmed open accepts only the loaded revision", async () => {
+  let failGet = false
+  let failCopy = true
+  const remote = { ...project(), name: "Latest server version", revision: 2 }
+  const workspace = new ProjectWorkspace(user, "editor", initial(), { storage: storage(), api: fakeAPI({
+    get: async () => { if (failGet) throw new Error("Server offline"); return remote },
+    update: async () => { throw new ApiError("Changed", 409, "conflict", null) },
+    create: async (body) => { if (failCopy) throw new ApiError("Unavailable", 503, "internal_error", "copy-request"); return { ...project(body.topology), ...body } },
+  }) })
+  await workspace.openProject(id)
+  workspace.setName("Local changes")
+  await workspace.save()
+  const nodes = workspace.getSnapshot().nodes
+  assert.equal(await workspace.saveCopy(), false)
+  assert.equal(workspace.getSnapshot().saveConflict, true)
+  assert.equal(workspace.getSnapshot().name, "Local changes")
+  assert.equal(workspace.getSnapshot().nodes, nodes)
+  assert.match(workspace.getSnapshot().error, /copy-request/)
+  failGet = true
+  assert.equal(await workspace.openProject(id), false)
+  assert.equal(workspace.getSnapshot().saveConflict, true)
+  assert.equal(workspace.isDirty(), true)
+  failGet = false
+  assert.equal(await workspace.openProject(id), true)
+  assert.equal(workspace.getSnapshot().project.revision, 2)
+  assert.equal(workspace.getSnapshot().name, remote.name)
+  assert.equal(workspace.getSnapshot().saveConflict, false)
+  assert.equal(workspace.isDirty(), false)
+  // A later failed save can still be recovered after another outage.
+  workspace.setDescription("Another local edit"); await workspace.save()
+  failCopy = false
+  assert.equal(await workspace.saveCopy(), true)
+  assert.equal(workspace.getSnapshot().description, "Another local edit")
+})
+
+test("copy responses and conflict responses arriving after disposal never replace the editor", async () => {
+  for (const action of ["copy", "conflict"]) {
+    const completion = deferred()
+    const workspace = new ProjectWorkspace(user, "editor", initial(), { storage: storage(), api: fakeAPI({
+      update: async () => { if (action === "conflict") return completion.promise; throw new ApiError("Changed", 409, "conflict", null) },
+      create: async () => completion.promise,
+    }) })
+    await workspace.openProject(id)
+    workspace.setName("Keep draft")
+    if (action === "copy") await workspace.save()
+    const pending = action === "copy" ? workspace.saveCopy() : workspace.save()
+    workspace.dispose()
+    const before = workspace.getSnapshot()
+    if (action === "copy") completion.resolve({ ...project(), id: "copy" })
+    else completion.reject(new ApiError("Changed", 409, "conflict", null))
+    assert.equal(await pending, false)
+    assert.equal(workspace.getSnapshot(), before)
+  }
+})
+
+test("a successful copy keeps edits made during the request dirty", async () => {
+  const completion = deferred()
+  let body
+  const workspace = new ProjectWorkspace(user, "editor", initial(), { storage: storage(), api: fakeAPI({
+    update: async () => { throw new ApiError("Changed", 409, "conflict", null) },
+    create: async value => { body = value; return completion.promise },
+  }) })
+  await workspace.openProject(id)
+  workspace.setName("Before copy"); await workspace.save()
+  const pending = workspace.saveCopy()
+  workspace.setName("Edited during copy")
+  completion.resolve({ ...project(body.topology), ...body })
+  assert.equal(await pending, true)
+  assert.equal(workspace.getSnapshot().name, "Edited during copy")
+  assert.equal(workspace.getSnapshot().saveConflict, false)
+  assert.equal(workspace.isDirty(), true)
+})
+
+test("missing and unsafe server revisions never replace a draft or allow an unchecked update", async () => {
+  for (const revision of [undefined, 0, -1, 1.5, "1", Number.MAX_SAFE_INTEGER + 1]) {
+    let updates = 0
+    const workspace = new ProjectWorkspace(user, "editor", initial(), { storage: storage(), api: fakeAPI({
+      get: async () => ({ ...project(), revision }),
+      update: async () => { updates++; return project() },
+    }) })
+    workspace.setName("Local draft")
+    const nodes = workspace.getSnapshot().nodes
+    assert.equal(await workspace.openProject(id), false)
+    assert.match(workspace.getSnapshot().error, /invalid project revision/)
+    assert.equal(workspace.getSnapshot().nodes, nodes)
+    assert.equal(workspace.getSnapshot().project, null)
+    assert.equal(updates, 0)
+  }
 })

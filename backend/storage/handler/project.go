@@ -118,8 +118,9 @@ func (h *ProjectHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	if req.ExpectedRevision != nil {
-		project.Revision = *req.ExpectedRevision
+	if req.ExpectedRevision != project.Revision {
+		httpx.WriteError(w, 409, "project changed; open the server version or save a copy")
+		return
 	}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
