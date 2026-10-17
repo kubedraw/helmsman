@@ -1,3 +1,4 @@
+import { mockBrowserSession } from "./session-fixture.mjs"
 import { test, expect } from "@playwright/test"
 import { generatedBundle } from "./bundle-fixture.mjs"
 import { readFileSync } from "node:fs"
@@ -8,11 +9,9 @@ const requestId = "7306d6c4-f70f-494c-85a5-1c17c684871a"
 async function setup(page, { role = "editor", failFirst = false, diagnostics = () => [], corruptBundle = false, generationFailure = false } = {}) {
   const state = { graphs: [], generations: [], errors: [] }
   page.on("pageerror", (error) => state.errors.push(error.message))
-  await page.addInitScript((role) => {
-    const now = Math.floor(Date.now() / 1000), id = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
-    localStorage.setItem("helmsman_token", "header." + btoa(JSON.stringify({ user_id: id, sub: id, email: "topology@example.com", role, iat: now - 10, exp: now + 3600 })) + ".signature")
-  }, role)
+  const browserSession = mockBrowserSession(role)
   await page.route("**/api/v1/**", async (route) => {
+    if (await browserSession(route)) return
     if (new URL(route.request().url()).pathname === "/api/v1/execution/capabilities") return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({enabled:false})})
     const path = new URL(route.request().url()).pathname
     const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })

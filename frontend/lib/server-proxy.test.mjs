@@ -52,3 +52,19 @@ test("API proxy forwards binary chunk views in an ArrayBuffer without padding or
  assert.equal(response.status, 200)
  assert.deepEqual(await response.json(), { saved: true })
 })
+
+test("cookie writes preserve the configured origin, CSRF token and all Set-Cookie headers",async()=>{
+ const request=new Request("https://ui.test/api/v1/auth/session",{method:"POST",headers:{"Origin":"https://ui.test","X-Helmsman-CSRF":"login","Sec-Fetch-Site":"same-origin","Content-Type":"application/json"},body:"{}"})
+ const response=await proxyAPI(request,["auth","session"],{backend:"http://backend.test",fetcher:async(_,init)=>{
+  assert.equal(init.headers.get("Origin"),"https://ui.test")
+  assert.equal(init.headers.get("X-Helmsman-CSRF"),"login")
+  assert.equal(init.headers.get("Sec-Fetch-Site"),"same-origin")
+  const headers=new Headers({"Content-Type":"application/json","Cache-Control":"no-store"})
+  headers.append("Set-Cookie","__Host-helmsman_session=fixture; Path=/; HttpOnly; Secure; SameSite=Lax")
+  headers.append("Set-Cookie","helmsman_oidc_state=; Path=/api/v1/auth/oidc; Max-Age=0; HttpOnly; Secure")
+  return new Response("{}",{headers})
+ }})
+ assert.equal(response.headers.getSetCookie().length,2)
+ assert.equal(response.headers.get("Cache-Control"),"no-store")
+ assert.ok(response.headers.getSetCookie().some(value=>value.includes("HttpOnly")&&value.includes("Secure")))
+})

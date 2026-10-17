@@ -1,3 +1,4 @@
+import { mockBrowserSession } from "./session-fixture.mjs"
 import { test, expect } from "@playwright/test"
 import { readFileSync } from "node:fs"
 import { analysisResponse } from "./analysis-fixture.mjs"
@@ -8,11 +9,9 @@ const jobId = "4b0abc58-1df2-4f5e-9f11-9a529ef2c023"
 async function fixture(page, cancel = false, execution = false) {
   let job, saved, cancelled = false
   const requests = []
-  await page.addInitScript((userId) => {
-    const now = Math.floor(Date.now() / 1000)
-    localStorage.setItem("helmsman_token", "header." + btoa(JSON.stringify({ user_id: userId, sub: userId, email: "browser@example.com", role: "editor", iat: now - 5, exp: now + 3600 })) + ".signature")
-  }, userId)
+  const browserSession = mockBrowserSession("editor")
   await page.route("**/api/v1/**", async (route) => {
+    if (await browserSession(route)) return
     const req = route.request(), url = new URL(req.url()), path = url.pathname
     requests.push(path)
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })

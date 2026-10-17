@@ -99,7 +99,7 @@ func BodyLimitMiddleware(maxBytes int64) func(http.Handler) http.Handler {
 func Stack(cfg *config.Config, log *zap.Logger, mux http.Handler) http.Handler {
 	authLimit := RateLimitMiddleware(10, 5)(mux)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == "POST" && (r.URL.Path == api.Prefix+"/auth/login" || r.URL.Path == api.Prefix+"/auth/register")) || (r.Method == "GET" && (r.URL.Path == api.Prefix+"/auth/oidc/login" || r.URL.Path == api.Prefix+"/auth/oidc/callback")) {
+		if (r.Method == "POST" && (r.URL.Path == api.Prefix+"/auth/login" || r.URL.Path == api.Prefix+"/auth/register" || r.URL.Path == api.Prefix+"/auth/session")) || (r.Method == "GET" && (r.URL.Path == api.Prefix+"/auth/oidc/login" || r.URL.Path == api.Prefix+"/auth/oidc/callback")) {
 			authLimit.ServeHTTP(w, r)
 			return
 		}

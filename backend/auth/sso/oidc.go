@@ -18,6 +18,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/auth/sessions"
 	"github.com/kubedraw/helmsman/backend/shared/auth"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
@@ -62,6 +63,11 @@ func New(ctx context.Context, db *sql.DB, cfg *config.Config) (*Handler, error) 
 	if callbackURL.Path != "/api/v1/auth/oidc/callback" || (frontendURL.Path != "" && frontendURL.Path != "/") || callbackURL.Scheme != frontendURL.Scheme || callbackURL.Host != frontendURL.Host {
 		return nil, errors.New("OIDC callback must use the frontend origin and /api/v1/auth/oidc/callback")
 	}
+	browserOrigin, originErr := auth.NormalizeBrowserOrigin(cfg.BrowserOrigin, cfg.Env)
+	if originErr != nil || browserOrigin != strings.TrimRight(frontend, "/") {
+		return nil, errors.New("OIDC_FRONTEND_URL must match BROWSER_ORIGIN")
+	}
+	cfg.BrowserOrigin = browserOrigin
 	clientID := cfg.OIDCClientID
 	if clientID == "" {
 		return nil, errors.New("OIDC_CLIENT_ID is required")
@@ -183,12 +189,15 @@ func (h *Handler) CallbackHandler(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, 503, "authentication unavailable")
 		return
 	}
-	token, e := auth.IssueToken(h.Config.JWTSecret, h.Config.JWTIssuer, h.Config.JWTAudience, uid, email, role, h.Config.JWTExpiry, version)
+	previous, _ := auth.BrowserCookie(r, h.Config.BrowserOrigin)
+	store := &sessions.Store{DB: h.DB}
+	token, session, e := store.Start(r.Context(), h.Config, uid, email, role, version, previous)
 	if e != nil {
 		httpx.WriteError(w, 503, "authentication unavailable")
 		return
 	}
-	http.Redirect(w, r, h.Frontend+"/auth/complete#token="+url.QueryEscape(token), http.StatusFound)
+	auth.SetBrowserCookie(w, h.Config.BrowserOrigin, token, session.ExpiresAt.Time)
+	http.Redirect(w, r, h.Frontend+"/auth/complete", http.StatusFound)
 }
 
 var ErrEmailCollision = errors.New("identity email collision")

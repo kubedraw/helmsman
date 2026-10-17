@@ -1,8 +1,8 @@
 import type { components } from "./api.generated"
-import { clearToken, getToken } from "./auth"
+import { clearSession } from "./auth"
 import { requestJSON } from "./http"
 export type APIToken = components["schemas"]["APITokenMetadata"]
-const credentials = () => ({ token: getToken(), onUnauthorized: clearToken })
+const credentials = () => ({ onUnauthorized: clearSession })
 export async function listAPITokens(): Promise<APIToken[]> {
  return (await requestJSON<components["schemas"]["APITokenList"]>("/api/v1/auth/tokens", credentials())).items
 }

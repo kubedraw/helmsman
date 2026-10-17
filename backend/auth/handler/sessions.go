@@ -35,7 +35,7 @@ func (h *SessionHandler) Verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var active bool
-	err = h.DB.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND role=$2 AND email=$3 AND session_version=$4)", claims.UserID, claims.Role, claims.Email, claims.SessionVersion).Scan(&active)
+	err = h.DB.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND role=$2 AND email=$3 AND session_version=$4 AND ($5='' OR EXISTS(SELECT 1 FROM browser_sessions s WHERE s.id=NULLIF($5,'')::uuid AND s.user_id=users.id AND s.session_version=users.session_version AND s.expires_at>now())))", claims.UserID, claims.Role, claims.Email, claims.SessionVersion, claims.ID).Scan(&active)
 	if err != nil {
 		httpx.WriteError(w, 503, "credential verification unavailable")
 		return

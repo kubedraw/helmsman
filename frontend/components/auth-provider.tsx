@@ -1,89 +1,47 @@
 "use client"
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react"
-import {
-  clearToken,
-  getToken,
-  getServerToken,
-  loginRequest,
-  registerRequest,
-  setToken,
-  subscribeToken,
-  userFromToken,
-  type AuthUser,
-} from "@/lib/auth"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
+import { clearSession, getSession, getServerSession, loginRequest, logoutRequest, refreshSession, registerRequest, subscribeSession, watchBrowserSession, type AuthUser } from "@/lib/auth"
 
 interface AuthContextValue {
-  user: AuthUser | null
-  ready: boolean
-  login: (email: string, password: string) => Promise<void>
-  register: (email: string, password: string) => Promise<void>
-  logout: () => void
+ user: AuthUser | null
+ ready: boolean
+ login: (email: string, password: string) => Promise<void>
+ register: (email: string, password: string) => Promise<void>
+ logout: () => void
 }
-
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const token = useSyncExternalStore<string | null | undefined>(subscribeToken, getToken, getServerToken)
-  const ready = token !== undefined
-  const user = useMemo(() => token ? userFromToken(token) : null, [token])
-
-  useEffect(() => {
-    if (token && !user) clearToken()
-  }, [token, user])
-
-  const login = useCallback(async (email: string, password: string) => {
-    const { token } = await loginRequest(email, password)
-    const parsed = userFromToken(token)
-    if (!parsed) throw new Error("Received an invalid token")
-    setToken(token)
-  }, [])
-
-  const register = useCallback(
-    async (email: string, password: string) => {
-      await registerRequest(email, password)
-      await login(email, password)
-    },
-    [login],
-  )
-
-  const logout = useCallback(() => {
-    clearToken()
-  }, [])
-
-  useEffect(() => {
-    if (!user) return
-    const expire = () => {
-      if (Date.now() >= user.expiresAt) logout()
-    }
-    const timer = window.setTimeout(expire, Math.min(Math.max(0, user.expiresAt - Date.now()), 2 ** 31 - 1))
-    window.addEventListener("focus", expire)
-    document.addEventListener("visibilitychange", expire)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener("focus", expire)
-      document.removeEventListener("visibilitychange", expire)
-    }
-  }, [user, logout])
-
-  const value = useMemo(
-    () => ({ user, ready, login, register, logout }),
-    [user, ready, login, register, logout],
-  )
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+ const session = useSyncExternalStore(subscribeSession, getSession, getServerSession)
+ const [error, setError] = useState<string | null>(null)
+ const [loggingOut, setLoggingOut] = useState(false)
+ const report = useCallback((failure: unknown) => setError(failure instanceof Error ? failure.message : "Session service unavailable"), [])
+ useEffect(() => watchBrowserSession(report), [report])
+ const login = useCallback(async (email: string, password: string) => { await loginRequest(email, password); setError(null) }, [])
+ const register = useCallback(async (email: string, password: string) => { await registerRequest(email, password); await login(email, password) }, [login])
+ const logout = useCallback(() => {
+  if (loggingOut) return
+  setLoggingOut(true)
+  void logoutRequest().then(() => setError(null)).catch(report).finally(() => setLoggingOut(false))
+ }, [loggingOut, report])
+ const user = session?.user ?? null
+ useEffect(() => {
+  if (!user) return
+  const expire = () => { if (Date.now() >= user.expiresAt) clearSession() }
+  const timer = window.setTimeout(expire, Math.min(Math.max(0, user.expiresAt - Date.now()), 2 ** 31 - 1))
+  return () => window.clearTimeout(timer)
+ }, [user])
+ const value = useMemo(() => ({ user, ready: session !== undefined, login, register, logout }), [user, session, login, register, logout])
+ return <AuthContext.Provider value={value}>
+  {error && <div role="alert" className="border border-destructive p-3 text-sm">
+   {error} <button type="button" onClick={() => { void refreshSession().then(() => setError(null)).catch(report) }}>Retry session check</button>
+  </div>}
+  {children}
+ </AuthContext.Provider>
 }
-
 export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error("useAuth must be used within AuthProvider")
-  return ctx
+ const context = useContext(AuthContext)
+ if (!context) throw new Error("useAuth must be used within AuthProvider")
+ return context
 }

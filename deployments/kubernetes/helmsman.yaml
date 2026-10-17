@@ -335,6 +335,8 @@ spec:
           env:
             - name: ENV
               value: production
+            - name: BROWSER_ORIGIN
+              value: "https://helmsman.example.internal"
             - name: JWT_SECRET_FILE
               value: /run/helmsman/app/jwt_secret
             - name: JWT_ISSUER
@@ -463,6 +465,8 @@ spec:
           env:
             - name: ENV
               value: production
+            - name: BROWSER_ORIGIN
+              value: "https://helmsman.example.internal"
             - name: JWT_SECRET_FILE
               value: /run/helmsman/app/jwt_secret
             - name: JWT_ISSUER
@@ -581,6 +585,8 @@ spec:
           env:
             - name: ENV
               value: production
+            - name: BROWSER_ORIGIN
+              value: "https://helmsman.example.internal"
             - name: JWT_SECRET_FILE
               value: /run/helmsman/app/jwt_secret
             - name: JWT_ISSUER
@@ -697,6 +703,8 @@ spec:
           env:
             - name: ENV
               value: production
+            - name: BROWSER_ORIGIN
+              value: "https://helmsman.example.internal"
             - name: JWT_SECRET_FILE
               value: /run/helmsman/app/jwt_secret
             - name: JWT_ISSUER
@@ -893,6 +901,8 @@ spec:
           env:
             - name: ENV
               value: production
+            - name: BROWSER_ORIGIN
+              value: "https://helmsman.example.internal"
             - name: JWT_SECRET_FILE
               value: /run/helmsman/app/jwt_secret
             - name: JWT_ISSUER
@@ -1013,6 +1023,8 @@ spec:
           env:
             - name: ENV
               value: production
+            - name: BROWSER_ORIGIN
+              value: "https://helmsman.example.internal"
             - name: JWT_SECRET_FILE
               value: /run/helmsman/app/jwt_secret
             - name: JWT_ISSUER
@@ -1131,6 +1143,8 @@ spec:
           env:
             - name: ENV
               value: production
+            - name: BROWSER_ORIGIN
+              value: "https://helmsman.example.internal"
             - name: JWT_SECRET_FILE
               value: /run/helmsman/app/jwt_secret
             - name: JWT_ISSUER
@@ -1244,6 +1258,8 @@ spec:
           env:
             - name: ENV
               value: production
+            - name: BROWSER_ORIGIN
+              value: "https://helmsman.example.internal"
             - name: JWT_SECRET_FILE
               value: /run/helmsman/app/jwt_secret
             - name: JWT_ISSUER

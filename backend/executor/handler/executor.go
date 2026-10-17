@@ -97,7 +97,7 @@ func (h *ExecutorHandler) Apply(w http.ResponseWriter, r *http.Request) {
 func (h *ExecutorHandler) Routes(cfg *config.Config) http.Handler {
 	mux := httpx.NewRouter()
 	mux.HandleFunc("GET /health", httpx.HealthHandler("executor"))
-	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
+	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience, cfg.BrowserOrigin)
 	if cfg.AllowLegacyApply {
 		mux.Handle("POST /api/v1/apply", protect(middleware.RequireRoles("editor", "admin")(http.HandlerFunc(h.Apply))))
 	} else {

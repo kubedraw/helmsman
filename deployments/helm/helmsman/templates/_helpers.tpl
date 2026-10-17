@@ -10,6 +10,8 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 {{- define "hm.env" -}}
 - name: ENV
   value: production
+- name: BROWSER_ORIGIN
+  value: {{ default (printf "https://%s" .Values.ingress.host) .Values.http.browserOrigin | quote }}
 - name: JWT_SECRET_FILE
   value: /run/helmsman/app/jwt_secret
 - name: JWT_ISSUER

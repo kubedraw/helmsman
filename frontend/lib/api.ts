@@ -1,7 +1,7 @@
 import type { Edge } from "@xyflow/react"
 import type { FlowNode } from "./cluster"
 import type { components } from "./api.generated"
-import { clearToken, getToken } from "./auth.ts"
+import { clearSession } from "./auth.ts"
 import { requestJSON, type ApiPath } from "./http.ts"
 
 export type BackendNode = components["schemas"]["Node"]
@@ -35,7 +35,7 @@ export function toBackendTopology(nodes: FlowNode[], edges: Edge[]): BackendTopo
 }
 
 function api<T>(path: ApiPath, init?: RequestInit & { pathParams?: Record<string, string> }): Promise<T> {
-  return requestJSON<T>(path, { ...init, token: getToken(), onUnauthorized: clearToken })
+  return requestJSON<T>(path, { ...init, onUnauthorized: clearSession })
 }
 
 export function validateTopologyRemote(topology: BackendTopology) {

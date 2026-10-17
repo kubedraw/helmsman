@@ -19,10 +19,21 @@ const expiryKey contextKey = "expiry"
 const apiIDKey contextKey = "api_token_id"
 const scopesKey contextKey = "scopes"
 
-func AuthMiddleware(secret, issuer, audience string) func(http.Handler) http.Handler {
+func AuthMiddleware(secret, issuer, audience string, origins ...string) func(http.Handler) http.Handler {
+	origin := ""
+	if len(origins) > 0 {
+		origin = origins[0]
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cookieAuth := r.Header.Get("Authorization") == ""
 			parts := strings.Fields(r.Header.Get("Authorization"))
+			if cookieAuth {
+				raw, e := auth.BrowserCookie(r, origin)
+				if e == nil {
+					parts = []string{"Bearer", raw}
+				}
+			}
 			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
 				w.Header().Set("WWW-Authenticate", "Bearer")
 				httpx.WriteError(w, http.StatusUnauthorized, "invalid authorization header")
@@ -31,11 +42,22 @@ func AuthMiddleware(secret, issuer, audience string) func(http.Handler) http.Han
 			var claims *auth.Claims
 			var err error
 			if strings.HasPrefix(parts[1], "hm_") {
-				claims, err = auth.ResolveAPI(r.Context(), parts[1], secret, issuer, audience)
+				if cookieAuth {
+					err = errors.New("API tokens require bearer authorization")
+				} else {
+					claims, err = auth.ResolveAPI(r.Context(), parts[1], secret, issuer, audience)
+				}
 			} else {
 				claims, err = auth.ParseToken(parts[1], secret, issuer, audience)
 				if err == nil && claims.APITokenID != "" {
 					err = errors.New("internal proof cannot be used as a session")
+				}
+				if err == nil && cookieAuth && claims.ID == "" {
+					err = errors.New("browser session ID required")
+				}
+				if err == nil && cookieAuth && r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" && !auth.ValidCSRF(r, origin, parts[1], secret) {
+					httpx.WriteError(w, 403, "invalid CSRF token or origin")
+					return
 				}
 				if err == nil {
 					err = auth.VerifySession(r.Context(), parts[1], secret)

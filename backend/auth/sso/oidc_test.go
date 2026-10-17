@@ -132,20 +132,21 @@ func TestOIDCCallbackVerificationAndReplay(t *testing.T) {
 				t.Fatalf("callback %d body %s", callback.Code, callback.Body.String())
 			}
 			if v == "valid" {
-				if !strings.HasPrefix(callback.Header().Get("Location"), h.Frontend+"/auth/complete#token=") {
+				if callback.Header().Get("Location") != h.Frontend+"/auth/complete" {
 					t.Fatal("unsafe redirect")
 				}
-				target, parseErr := url.Parse(callback.Header().Get("Location"))
-				if parseErr != nil {
-					t.Fatal(parseErr)
-				}
-				raw, parseErr := url.QueryUnescape(strings.TrimPrefix(target.Fragment, "token="))
-				if parseErr != nil {
-					t.Fatal(parseErr)
+				var raw string
+				for _, cookie := range callback.Result().Cookies() {
+					if cookie.Name == auth.BrowserCookieName(h.Config.BrowserOrigin) {
+						raw = cookie.Value
+						if !cookie.HttpOnly {
+							t.Fatal("OIDC credential exposed")
+						}
+					}
 				}
 				session, parseErr := auth.ParseToken(raw, h.Config.JWTSecret, h.Config.JWTIssuer, h.Config.JWTAudience)
-				if parseErr != nil || session.SessionVersion != 1 {
-					t.Fatalf("OIDC issued an invalid session: %v", parseErr)
+				if parseErr != nil || session.SessionVersion != 1 || session.ID == "" {
+					t.Fatalf("invalid OIDC browser session: %v", parseErr)
 				}
 				before := exchanges
 				again := httptest.NewRecorder()

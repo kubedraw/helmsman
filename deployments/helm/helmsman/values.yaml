@@ -17,6 +17,7 @@ jwt:
   audience: helmsman
   expiry: 1h
 http:
+  browserOrigin: "" # Defaults to https://<ingress.host>; set when the UI uses a different origin.
   maxBodyBytes: 1048576
   ratePerMinute: 120
   rateBurst: 30

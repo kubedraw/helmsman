@@ -1,6 +1,8 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { loginRequest, registerRequest, setToken, getToken } = require("./auth.ts")
+const { loginRequest, registerRequest } = require("./auth.ts")
+const { publishSession, getSession } = require("./session-state.ts")
+const setIdentity = () => publishSession({user:{id:"2b0abc58-1df2-4f5e-9f11-9a529ef2c023",email:"u@example.com",role:"editor",expiresAt:Date.now()+3600000},csrfToken:"c".repeat(43)})
 const { ApiError } = require("./http.ts")
 const api = require("./api.ts")
 
@@ -22,11 +24,11 @@ test("auth and protected endpoints consistently use /api/v1 and shared DTOs", as
   const calls = []
   t.mock.method(global, "fetch", async (url, init) => {
     calls.push({ url, init, body: init.body ? JSON.parse(init.body) : undefined })
-    return Response.json({ token: "token" })
+    return Response.json({user:{id:"2b0abc58-1df2-4f5e-9f11-9a529ef2c023",email:"u@example.com",role:"editor",expires_at:new Date(Date.now()+3600000).toISOString()},csrf_token:"c".repeat(43)})
   })
   await loginRequest("u@example.com", "password")
   await registerRequest("u@example.com", "long-password")
-  setToken("signed-token")
+  setIdentity("signed-token")
   const topology = { nodes: [{ id: "cp", type: "control-plane", name: "cp", properties: { k8sVersion: "1.31.0" } }], edges: [] }
   await api.validateTopologyRemote(topology)
   await api.generateFromTopology(topology)
@@ -38,12 +40,14 @@ test("auth and protected endpoints consistently use /api/v1 and shared DTOs", as
   await api.analyzeTopology(topology)
   await api.applyCommand({ host: "host", user: "operator", key: "key", command: "true" })
   assert.deepEqual(calls.map((call) => call.url), [
-    "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/validate",
+    "/api/v1/auth/session", "/api/v1/auth/register", "/api/v1/validate",
     "/api/v1/generate", "/api/v1/catalog", "/api/v1/projects", "/api/v1/projects/project-id",
     "/api/v1/projects", "/api/v1/projects/project%2Fid", "/api/v1/analyze", "/api/v1/apply",
   ])
   assert.equal(calls[0].init.headers.get("Authorization"), null)
-  assert.equal(calls[2].init.headers.get("Authorization"), "Bearer signed-token")
+  assert.equal(calls[2].init.headers.get("Authorization"), null)
+  assert.equal(calls[2].init.headers.get("X-Helmsman-CSRF"),"c".repeat(43))
+  assert.equal(calls[2].init.credentials,"same-origin")
   assert.deepEqual(calls[2].body, { topology })
   assert.deepEqual(calls[3].body, { topology })
   assert.deepEqual(calls[6].body, { description: "", topology: null })
@@ -57,7 +61,7 @@ test("structured API errors preserve code, request ID and field details; 401 cle
   const requestId = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
   const error = { code: "unauthorized", message: "session expired", details: [{ field: "token", message: "expired" }] }
   t.mock.method(global, "fetch", async () => Response.json({ error, request_id: requestId }, { status: 401, headers: { "X-Request-ID": requestId } }))
-  setToken("expired")
+  setIdentity("expired")
   await assert.rejects(api.fetchCatalog(), (failure) => {
     assert.ok(failure instanceof ApiError)
     assert.equal(failure.message, error.message)
@@ -67,7 +71,7 @@ test("structured API errors preserve code, request ID and field details; 401 cle
     assert.deepEqual(failure.details, error.details)
     return true
   })
-  assert.equal(getToken(), null)
+  assert.equal(getSession(), null)
 })
 
 test("auth uses the same error parser and forbidden responses retain a valid session", async (t) => {
@@ -76,10 +80,10 @@ test("auth uses the same error parser and forbidden responses retain a valid ses
     error: { code: "forbidden", message: "insufficient permissions" },
     request_id: "2b0abc58-1df2-4f5e-9f11-9a529ef2c023",
   }, { status: 403 }))
-  setToken("valid")
+  setIdentity("valid")
   await assert.rejects(registerRequest("u@example.com", "long-password"), (error) => error instanceof ApiError && error.code === "forbidden")
   await assert.rejects(api.generateFromTopology({ nodes: [], edges: [] }), (error) => error instanceof ApiError && error.status === 403)
-  assert.equal(getToken(), "valid")
+  assert.ok(getSession())
 })
 
 test("non-JSON failures have a safe fallback and DELETE 204 returns no body", async (t) => {
@@ -117,4 +121,15 @@ test("generation overrides are explicit and analysis/generation support cancella
   assert.deepEqual(JSON.parse(calls[0].body), { topology: graph, kubernetes_version: "v1.35.9" })
   assert.equal(calls[0].signal, controller.signal)
   assert.equal(calls[1].signal, controller.signal)
+})
+
+test("an old API 401 cannot clear a newer browser sign-in",async(t)=>{
+ browser(t);setIdentity()
+ let finish
+ t.mock.method(global,"fetch",async()=>new Promise(resolve=>{finish=resolve}))
+ const oldRequest=api.fetchCatalog()
+ setIdentity()
+ finish(new Response(null,{status:401}))
+ await assert.rejects(oldRequest)
+ assert.ok(getSession(),"late 401 cleared the new identity")
 })

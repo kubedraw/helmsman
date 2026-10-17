@@ -19,7 +19,7 @@ import (
 )
 
 func gatewayConfig() *config.Config {
-	return &config.Config{JWTSecret: testSecret, JWTIssuer: "auth", JWTAudience: "helmsman", HTTPMaxBodyBytes: 1024, HTTPRatePerMinute: 120, HTTPRateBurst: 100}
+	return &config.Config{BrowserOrigin: "http://localhost:3000", JWTSecret: testSecret, JWTIssuer: "auth", JWTAudience: "helmsman", HTTPMaxBodyBytes: 1024, HTTPRatePerMinute: 120, HTTPRateBurst: 100}
 }
 func proxyMap(handler http.Handler) map[string]http.Handler {
 	return map[string]http.Handler{"auth": handler, "storage": handler, "topology": handler, "provisioner": handler, "executor": handler, "catalog": handler}
@@ -44,7 +44,17 @@ func TestEveryDocumentedGatewayRouteIsRegistered(t *testing.T) {
 			t.Run(method+path, func(t *testing.T) {
 				url := strings.ReplaceAll(path, "{id}", uuid.NewString())
 				request := httptest.NewRequest(method, url, strings.NewReader("{}"))
-				request.Header.Set("Authorization", "Bearer "+token)
+				if path == "/api/v1/auth/session" && method != "POST" {
+					cookieToken, e := auth.IssueBrowserToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", "editor", time.Hour, 1, uuid.NewString())
+					if e != nil {
+						t.Fatal(e)
+					}
+					request.AddCookie(&http.Cookie{Name: auth.BrowserCookieName(cfg.BrowserOrigin), Value: cookieToken})
+					request.Header.Set("Origin", cfg.BrowserOrigin)
+					request.Header.Set(auth.CSRFHeader, auth.CSRFToken(cookieToken, testSecret))
+				} else {
+					request.Header.Set("Authorization", "Bearer "+token)
+				}
 				w := httptest.NewRecorder()
 				called = false
 				endpoint.ServeHTTP(w, request)
@@ -124,7 +134,9 @@ func TestDocumentedSecurityAndRolesMatchGateway(t *testing.T) {
 					called = true
 					w.WriteHeader(http.StatusNoContent)
 				})
-				endpoint := newRouter(gatewayConfig(), proxyMap(upstream))
+				cfg := gatewayConfig()
+				cfg.BrowserOrigin = "http://localhost:3000"
+				endpoint := newRouter(cfg, proxyMap(upstream))
 				url := strings.ReplaceAll(path, "{id}", uuid.NewString())
 				public := operation.Security != nil && len(*operation.Security) == 0
 				w := httptest.NewRecorder()
@@ -158,7 +170,17 @@ func TestDocumentedSecurityAndRolesMatchGateway(t *testing.T) {
 						t.Fatal(err)
 					}
 					request := httptest.NewRequest(method, url, nil)
-					request.Header.Set("Authorization", "Bearer "+token)
+					if path == "/api/v1/auth/session" {
+						token, err = auth.IssueBrowserToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", role, time.Hour, 1, uuid.NewString())
+						if err != nil {
+							t.Fatal(err)
+						}
+						request.AddCookie(&http.Cookie{Name: auth.BrowserCookieName("http://localhost:3000"), Value: token})
+						request.Header.Set("Origin", "http://localhost:3000")
+						request.Header.Set(auth.CSRFHeader, auth.CSRFToken(token, testSecret))
+					} else {
+						request.Header.Set("Authorization", "Bearer "+token)
+					}
 					w = httptest.NewRecorder()
 					called = false
 					endpoint.ServeHTTP(w, request)

@@ -11,7 +11,8 @@ import (
 )
 
 const (
-	BearerAuthScopes = "bearerAuth.Scopes"
+	BearerAuthScopes    = "bearerAuth.Scopes"
+	BrowserCookieScopes = "browserCookie.Scopes"
 )
 
 // Defines values for ApplyResponseStatus.
@@ -121,6 +122,11 @@ const (
 	Object SettingsSchemaType = "object"
 )
 
+// Defines values for CreateBrowserSessionParamsXHelmsmanCSRF.
+const (
+	Login CreateBrowserSessionParamsXHelmsmanCSRF = "login"
+)
+
 // APIError defines model for APIError.
 type APIError struct {
 	Code    ErrorCode    `json:"code"`
@@ -209,6 +215,12 @@ type ArtifactMode string
 // AuthProviders defines model for AuthProviders.
 type AuthProviders struct {
 	Oidc bool `json:"oidc"`
+}
+
+// BrowserSession defines model for BrowserSession.
+type BrowserSession struct {
+	CSRFToken string      `json:"csrf_token"`
+	User      SessionUser `json:"user"`
 }
 
 // CNI defines model for CNI.
@@ -581,6 +593,14 @@ type SavedTemplate struct {
 // SavedTemplateList defines model for SavedTemplateList.
 type SavedTemplateList = []SavedTemplate
 
+// SessionUser defines model for SessionUser.
+type SessionUser struct {
+	Email     string    `json:"email"`
+	ExpiresAt time.Time `json:"expires_at"`
+	ID        string    `json:"id"`
+	Role      Role      `json:"role"`
+}
+
 // SettingSchema defines model for SettingSchema.
 type SettingSchema struct {
 	Default     SettingSchema_Default `json:"default"`
@@ -686,6 +706,21 @@ type Viewport struct {
 // Error defines model for Error.
 type Error = ErrorResponse
 
+// DeleteBrowserSessionParams defines parameters for DeleteBrowserSession.
+type DeleteBrowserSessionParams struct {
+	Origin        string `json:"Origin"`
+	XHelmsmanCSRF string `json:"X-Helmsman-CSRF"`
+}
+
+// CreateBrowserSessionParams defines parameters for CreateBrowserSession.
+type CreateBrowserSessionParams struct {
+	Origin        string                                  `json:"Origin"`
+	XHelmsmanCSRF CreateBrowserSessionParamsXHelmsmanCSRF `json:"X-Helmsman-CSRF"`
+}
+
+// CreateBrowserSessionParamsXHelmsmanCSRF defines parameters for CreateBrowserSession.
+type CreateBrowserSessionParamsXHelmsmanCSRF string
+
 // AnalyzeTopologyJSONRequestBody defines body for AnalyzeTopology for application/json ContentType.
 type AnalyzeTopologyJSONRequestBody = ValidateRequest
 
@@ -697,6 +732,9 @@ type LoginJSONRequestBody = LoginRequest
 
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = RegisterRequest
+
+// CreateBrowserSessionJSONRequestBody defines body for CreateBrowserSession for application/json ContentType.
+type CreateBrowserSessionJSONRequestBody = LoginRequest
 
 // CreateAPITokenJSONRequestBody defines body for CreateAPIToken for application/json ContentType.
 type CreateAPITokenJSONRequestBody = CreateAPITokenRequest

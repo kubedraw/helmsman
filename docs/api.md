@@ -96,7 +96,7 @@ pnpm --dir frontend api:check
 
 ## Локальная миграция
 
-Gateway: http://localhost:8000/api/v1. Frontend по умолчанию использует /api/v1, а Next.js передаёт весь префикс в gateway. HELMSMAN_API_URL задаёт адрес gateway без /api/v1. NEXT_PUBLIC_API_BASE, если нужен, задаёт полный адрес API вместе с /api/v1.
+Gateway: http://localhost:8000/api/v1. Frontend по умолчанию использует /api/v1, а Next.js передаёт весь префикс в gateway. HELMSMAN_API_URL задаёт адрес gateway без /api/v1. Браузер всегда использует свой /api/v1; внешний origin задаётся BROWSER_ORIGIN в backend.
 
 Для обновления работающего стека:
 
@@ -105,7 +105,7 @@ docker compose -f deployments/docker-compose/docker-compose.yml up --build -d
 pnpm --dir frontend dev
 ~~~
 
-Перезапустите pnpm dev после изменения NEXT_PUBLIC_API_BASE или Next.js rewrites. Миграция API не требует удаления тома PostgreSQL.
+Перезапустите frontend после изменения HELMSMAN_API_URL. Миграция API не требует удаления тома PostgreSQL.
 
 ## Анализ и HA
 
@@ -118,3 +118,5 @@ pnpm --dir frontend dev
 OpenAPI 1.4.0 расширяет GenerateResponse: bundle_version, topology_hash, catalog_revision, artifacts, steps и warnings. Каждая Artifact содержит path/content/mode/kind/node_id/sha256; steps описывают подготовку, PKI и зависимости исполнения по целевым IP. kubeadm_config/provision_script/join_script равны каноническим файлам пакета. Ошибки параметров генерации возвращают 400 validation_failed с details; приватные данные генерируются только при исполнении на Linux.
 
 [Устройство пакета, экспорт TAR и параметры узлов](generation.md).
+
+Браузерные сессии: POST/GET/DELETE /api/v1/auth/session, HttpOnly cookie и X-Helmsman-CSRF. Явный bearer-вход и API-токены CLI сохраняются отдельно. Контракт OpenAPI 1.6.0 и [управление сессиями](sessions.md) описывают параметры.

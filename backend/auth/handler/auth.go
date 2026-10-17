@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/auth/repository"
+	"github.com/kubedraw/helmsman/backend/auth/sessions"
 	"github.com/kubedraw/helmsman/backend/auth/sso"
 	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/auth"
@@ -20,9 +21,10 @@ import (
 )
 
 type AuthHandler struct {
-	SSO  *sso.Handler
-	repo repository.UserRepository
-	cfg  *config.Config
+	Sessions *sessions.Store
+	SSO      *sso.Handler
+	repo     repository.UserRepository
+	cfg      *config.Config
 }
 
 func NewAuthHandler(repo repository.UserRepository, cfg *config.Config) *AuthHandler {
@@ -77,28 +79,37 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, api.RegisterResponse{ID: user.ID, Email: user.Email, Role: api.Role(user.Role)})
 }
-func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+func (h *AuthHandler) loginUser(w http.ResponseWriter, r *http.Request) *repository.User {
 	var req LoginRequest
 	if !httpx.DecodeJSON(w, r, &req) {
-		return
+		return nil
 	}
 	req.Email = strings.TrimSpace(req.Email)
 	// Existing accounts with shorter passwords may still sign in.
 	if !validEmail(req.Email) || req.Password == "" || len(req.Password) > 72 {
 		httpx.WriteAppError(w, errors.NewUnauthorized("invalid credentials"))
-		return
+		return nil
 	}
 	user, err := h.repo.GetByEmail(req.Email)
 	if err != nil {
 		httpx.WriteAppError(w, errors.NewInternal(err))
-		return
+		return nil
 	}
 	if user == nil || !auth.ValidRole(user.Role) {
 		httpx.WriteAppError(w, errors.NewUnauthorized("invalid credentials"))
-		return
+		return nil
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password)); err != nil {
 		httpx.WriteAppError(w, errors.NewUnauthorized("invalid credentials"))
+		return nil
+	}
+	return user
+}
+
+func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	user := h.loginUser(w, r)
+	if user == nil {
 		return
 	}
 	token, err := auth.IssueToken(h.cfg.JWTSecret, h.cfg.JWTIssuer, h.cfg.JWTAudience,

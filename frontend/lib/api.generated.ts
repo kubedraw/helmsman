@@ -51,6 +51,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the current browser identity and CSRF token */
+        get: operations["getBrowserSession"];
+        put?: never;
+        /**
+         * Sign in with an HttpOnly browser cookie
+         * @description Requires the configured Origin and X-Helmsman-CSRF=login. Returns no JWT.
+         */
+        post: operations["createBrowserSession"];
+        /** Revoke the current browser session and clear its cookie */
+        delete: operations["deleteBrowserSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -582,6 +604,19 @@ export interface components {
             email: string;
             role: components["schemas"]["Role"];
         };
+        SessionUser: {
+            /** Format: uuid */
+            id: string;
+            /** Format: email */
+            email: string;
+            role: components["schemas"]["Role"];
+            /** Format: date-time */
+            expires_at: string;
+        };
+        BrowserSession: {
+            user: components["schemas"]["SessionUser"];
+            csrf_token: string;
+        };
         LoginResponse: {
             token: string;
         };
@@ -1070,6 +1105,77 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBrowserSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current browser session; never cached. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserSession"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBrowserSession: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-Helmsman-CSRF": "login";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Browser session created; Set-Cookie is HttpOnly, host-only and SameSite=Lax, Secure on HTTPS. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserSession"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteBrowserSession: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "X-Helmsman-CSRF": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session revoked and cookie cleared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

@@ -71,13 +71,23 @@ func newRouter(cfg *config.Config, proxies map[string]http.Handler) http.Handler
 		_, _ = w.Write(api.Specification)
 	})
 
-	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience)
+	protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience, cfg.BrowserOrigin)
 	read := func(service string) http.Handler { return protect(boundedProxy(cfg, proxies[service])) }
 	write := func(service string) http.Handler {
 		return protect(middleware.RequireRoles("editor", "admin")(boundedProxy(cfg, proxies[service])))
 	}
 	mux.Handle("POST /api/v1/auth/register", boundedProxy(cfg, proxies["auth"]))
 	mux.Handle("POST /api/v1/auth/login", boundedProxy(cfg, proxies["auth"]))
+	mux.Handle("POST /api/v1/auth/session", boundedProxy(cfg, proxies["auth"]))
+	browserRead := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			httpx.WriteError(w, 401, "browser cookie required")
+			return
+		}
+		read("auth").ServeHTTP(w, r)
+	})
+	mux.Handle("GET /api/v1/auth/session", browserRead)
+	mux.Handle("DELETE /api/v1/auth/session", browserRead)
 	for _, path := range []string{"/api/v1/auth/providers", "/api/v1/auth/oidc/login", "/api/v1/auth/oidc/callback"} {
 		mux.Handle("GET "+path, boundedProxy(cfg, proxies["auth"]))
 	}
