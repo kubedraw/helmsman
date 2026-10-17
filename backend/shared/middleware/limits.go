@@ -106,7 +106,17 @@ func Stack(cfg *config.Config, log *zap.Logger, mux http.Handler) http.Handler {
 		mux.ServeHTTP(w, r)
 	})
 	var chain = BodyLimitMiddleware(cfg.HTTPMaxBodyBytes)(handler)
-	chain = RateLimitMiddleware(cfg.HTTPRatePerMinute, cfg.HTTPRateBurst)(chain)
+	public := RateLimitMiddleware(cfg.HTTPRatePerMinute, cfg.HTTPRateBurst)(chain)
+	// Each public request can be verified by both gateway and upstream. Keep
+	// bounded service traffic separate so it does not consume the login budget.
+	credentials := RateLimitMiddleware(4*cfg.HTTPRatePerMinute, 4*cfg.HTTPRateBurst)(chain)
+	chain = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && (r.URL.Path == "/internal/sessions/verify" || r.URL.Path == "/internal/api-tokens/resolve") {
+			credentials.ServeHTTP(w, r)
+			return
+		}
+		public.ServeHTTP(w, r)
+	})
 	chain = LoggerMiddleware(log)(chain)
 	chain = CORSMiddleware()(chain)
 	return RequestIDMiddleware()(chain)

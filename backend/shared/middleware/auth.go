@@ -37,6 +37,12 @@ func AuthMiddleware(secret, issuer, audience string) func(http.Handler) http.Han
 				if err == nil && claims.APITokenID != "" {
 					err = errors.New("internal proof cannot be used as a session")
 				}
+				if err == nil {
+					err = auth.VerifySession(r.Context(), parts[1], secret)
+				}
+			}
+			if err == nil && !time.Now().Before(claims.ExpiresAt.Time) {
+				err = errors.New("expired credential")
 			}
 			if err != nil {
 				if errors.Is(err, auth.ErrResolverUnavailable) {

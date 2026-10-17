@@ -6,6 +6,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/auth"
+	"github.com/kubedraw/helmsman/backend/shared/authtest"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/jobs"
 	"github.com/kubedraw/helmsman/backend/shared/testutil"
@@ -17,6 +18,7 @@ import (
 )
 
 func TestExecutionRequiresConfigurationCurrentProjectPermissionAndCLIScope(t *testing.T) {
+	authtest.SessionResolver(t, "test-only-secret-012345678901234567890123456789", "auth", "helmsman")
 	db := testutil.Database(t)
 	owner, project := uuid.NewString(), uuid.NewString()
 	secret := "test-only-secret-012345678901234567890123456789"
@@ -35,7 +37,7 @@ func TestExecutionRequiresConfigurationCurrentProjectPermissionAndCLIScope(t *te
 		endpoint.ServeHTTP(w, req)
 		return w
 	}
-	token, e := auth.IssueToken(secret, "auth", "helmsman", owner, "execution@example.test", "editor", time.Hour)
+	token, e := auth.IssueToken(secret, "auth", "helmsman", owner, "execution@example.test", "editor", time.Hour, 1)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -43,11 +45,15 @@ func TestExecutionRequiresConfigurationCurrentProjectPermissionAndCLIScope(t *te
 		t.Fatal("execution enabled by default", w.Code)
 	}
 	cfg.ExecutionEnabled = true
-	foreign, _ := auth.IssueToken(secret, "auth", "helmsman", uuid.NewString(), "foreign@example.test", "admin", time.Hour)
+	foreign, _ := auth.IssueToken(secret, "auth", "helmsman", uuid.NewString(), "foreign@example.test", "admin", time.Hour, 1)
 	if w := call(newRouter(cfg, store), foreign); w.Code != 404 {
 		t.Fatal("foreign project accepted", w.Code)
 	}
 	resolver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/internal/sessions/verify" {
+			authtest.SessionVerdict(t, w, r, secret, "auth", "helmsman")
+			return
+		}
 		now := time.Now()
 		claims := auth.Claims{UserID: owner, Email: "execution@example.test", Role: "editor", APITokenID: uuid.NewString(), Scopes: []string{"jobs:write"}, RegisteredClaims: jwt.RegisteredClaims{Issuer: "auth", Subject: owner, Audience: jwt.ClaimStrings{"helmsman"}, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute))}}
 		proof, e := auth.IssueAPIProof(claims, secret)

@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"fmt"
+	"github.com/kubedraw/helmsman/backend/shared/authtest"
 	"go.uber.org/zap"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 const testSecret = "test-only-secret-012345678901234567890123456789"
 
 func TestAuthenticationAndRoles(t *testing.T) {
+	authtest.SessionResolver(t, "test-only-secret-012345678901234567890123456789", "auth", "helmsman")
 	id := uuid.NewString()
 	endpoint := AuthMiddleware(testSecret, "auth", "helmsman")(RequireRoles("editor", "admin")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got, ok := GetUserID(r.Context())
@@ -38,7 +40,7 @@ func TestAuthenticationAndRoles(t *testing.T) {
 		t.Run(tc.role+tc.header, func(t *testing.T) {
 			r := httptest.NewRequest("POST", "/write", nil)
 			if tc.role != "" {
-				token, err := auth.IssueToken(testSecret, "auth", "helmsman", id, "u@example.com", tc.role, time.Hour)
+				token, err := auth.IssueToken(testSecret, "auth", "helmsman", id, "u@example.com", tc.role, time.Hour, 1)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -217,7 +219,7 @@ func TestLoginBurstDoesNotBlockCredentialManagement(t *testing.T) {
 	}
 	for _, request := range []struct{ method, path string }{
 		{"GET", "/api/v1/auth/providers"}, {"GET", "/api/v1/auth/tokens"}, {"POST", "/api/v1/auth/tokens"},
-		{"DELETE", "/api/v1/auth/tokens/id"}, {"POST", "/internal/api-tokens/resolve"},
+		{"DELETE", "/api/v1/auth/tokens/id"}, {"POST", "/internal/api-tokens/resolve"}, {"POST", "/internal/sessions/verify"},
 	} {
 		if got := send(request.method, request.path); got != 204 {
 			t.Fatalf("%s %s blocked by login attempts: %d", request.method, request.path, got)
@@ -227,5 +229,33 @@ func TestLoginBurstDoesNotBlockCredentialManagement(t *testing.T) {
 		if send("GET", path) != 429 {
 			t.Fatal("SSO endpoint bypassed brute-force limiter")
 		}
+	}
+}
+
+func TestCredentialTrafficHasASeparateBoundedRateBudget(t *testing.T) {
+	cfg := &config.Config{HTTPMaxBodyBytes: 4096, HTTPRatePerMinute: 1, HTTPRateBurst: 2}
+	endpoint := Stack(cfg, zap.NewNop(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	send := func(path string) int {
+		r := httptest.NewRequest("POST", path, nil)
+		r.RemoteAddr = "192.0.2.30:3000"
+		w := httptest.NewRecorder()
+		endpoint.ServeHTTP(w, r)
+		return w.Code
+	}
+	for range 8 {
+		if code := send("/internal/sessions/verify"); code != 204 {
+			t.Fatalf("service request rejected: %d", code)
+		}
+	}
+	if send("/internal/api-tokens/resolve") != 429 {
+		t.Fatal("service traffic is unbounded")
+	}
+	for range 2 {
+		if send("/api/v1/auth/login") != 204 {
+			t.Fatal("service traffic consumed public budget")
+		}
+	}
+	if send("/api/v1/auth/login") != 429 {
+		t.Fatal("public rate limit disabled")
 	}
 }

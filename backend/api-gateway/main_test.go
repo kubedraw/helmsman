@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/kubedraw/helmsman/backend/shared/authtest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 const testSecret = "test-only-secret-012345678901234567890123456789"
 
 func TestGatewayAccessMatrix(t *testing.T) {
+	authtest.SessionResolver(t, "test-only-secret-012345678901234567890123456789", "auth", "helmsman")
 	cfg := &config.Config{JWTSecret: testSecret, JWTIssuer: "auth", JWTAudience: "helmsman", HTTPMaxBodyBytes: 100}
 	calls := 0
 	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(204) })
@@ -38,7 +40,7 @@ func TestGatewayAccessMatrix(t *testing.T) {
 			t.Run(route.method+route.path+role, func(t *testing.T) {
 				r := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
 				if role != "" {
-					token, err := auth.IssueToken(testSecret, "auth", "helmsman", id, "u@example.com", role, time.Hour)
+					token, err := auth.IssueToken(testSecret, "auth", "helmsman", id, "u@example.com", role, time.Hour, 1)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -70,7 +72,7 @@ func TestGatewayAccessMatrix(t *testing.T) {
 			t.Fatal("public auth blocked")
 		}
 	}
-	token, _ := auth.IssueToken(testSecret, "auth", "helmsman", id, "u@example.com", "editor", time.Hour)
+	token, _ := auth.IssueToken(testSecret, "auth", "helmsman", id, "u@example.com", "editor", time.Hour, 1)
 	r := httptest.NewRequest("POST", "/api/v1/apply", strings.NewReader(strings.Repeat("x", 101)))
 	r.ContentLength = -1
 	r.Header.Set("Authorization", "Bearer "+token)
@@ -110,5 +112,20 @@ func TestProxyPreservesAuthorizationAndDoesNotLeakUpstreamError(t *testing.T) {
 	proxy.ServeHTTP(w, r)
 	if w.Code != 502 || strings.Contains(w.Body.String(), upstream.URL) {
 		t.Fatal("upstream error leaked")
+	}
+}
+
+func TestGatewayDoesNotExposeInternalCredentialResolvers(t *testing.T) {
+	proxies := map[string]http.Handler{}
+	for _, name := range []string{"auth", "storage", "topology", "provisioner", "executor", "catalog"} {
+		proxies[name] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("internal endpoint was proxied") })
+	}
+	endpoint := newRouter(&config.Config{JWTSecret: testSecret, JWTIssuer: "auth", JWTAudience: "helmsman", HTTPMaxBodyBytes: 4096}, proxies)
+	for _, path := range []string{"/internal/sessions/verify", "/internal/api-tokens/resolve"} {
+		w := httptest.NewRecorder()
+		endpoint.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader("{}")))
+		if w.Code != 404 {
+			t.Fatalf("internal endpoint exposed: %s %d", path, w.Code)
+		}
 	}
 }

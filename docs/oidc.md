@@ -12,3 +12,5 @@ Callback перенаправляет на фиксированный UI /auth/c
 
 
 Callback должен использовать тот же origin, что и UI, и путь /api/v1/auth/oidc/callback: cookie состояния создается при переходе из UI. Для development пример: OIDC_FRONTEND_URL=http://localhost:3000 и OIDC_CALLBACK_URL=http://localhost:3000/api/v1/auth/oidc/callback; Next переправляет запрос auth-сервису. Не смешивайте localhost и 127.0.0.1. Измените redirect URI realm export на свой точный внешний адрес для production.
+
+Локальный JWT после OIDC содержит текущую session_version аккаунта и проходит общую [проверку отзыва сессии](sessions.md). Смена локальной роли/пароля/email или удаление пользователя действует также на SSO-сессию Helmsman. Состояние сессии у самого провайдера этим не управляется.

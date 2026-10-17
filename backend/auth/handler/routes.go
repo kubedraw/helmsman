@@ -21,6 +21,8 @@ func (h *AuthHandler) Routes(stores ...*teams.Store) http.Handler {
 		tokens := &TokenHandler{Store: &tokens.Store{DB: stores[0].DB}, Config: h.cfg}
 		protect := middleware.AuthMiddleware(h.cfg.JWTSecret, h.cfg.JWTIssuer, h.cfg.JWTAudience)
 		mux.HandleFunc("POST /internal/api-tokens/resolve", tokens.Resolve)
+		sessions := &SessionHandler{DB: stores[0].DB, Config: h.cfg}
+		mux.HandleFunc("POST /internal/sessions/verify", sessions.Verify)
 		mux.Handle("GET /api/v1/auth/tokens", protect(http.HandlerFunc(tokens.List)))
 		mux.Handle("POST /api/v1/auth/tokens", protect(http.HandlerFunc(tokens.Create)))
 		mux.Handle("DELETE /api/v1/auth/tokens/{id}", protect(http.HandlerFunc(tokens.Revoke)))

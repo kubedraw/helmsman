@@ -14,7 +14,7 @@ const testSecret = "test-only-secret-012345678901234567890123456789"
 func validClaims() Claims {
 	id := uuid.NewString()
 	now := time.Now()
-	return Claims{UserID: id, Email: "user@example.com", Role: RoleEditor, RegisteredClaims: jwt.RegisteredClaims{
+	return Claims{SessionVersion: 1, UserID: id, Email: "user@example.com", Role: RoleEditor, RegisteredClaims: jwt.RegisteredClaims{
 		Issuer: "auth", Subject: id, Audience: jwt.ClaimStrings{"helmsman"}, IssuedAt: jwt.NewNumericDate(now.Add(-time.Minute)),
 		ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
 	}}
@@ -23,7 +23,7 @@ func validClaims() Claims {
 func TestTokenRoundTrip(t *testing.T) {
 	for _, role := range []string{RoleViewer, RoleEditor, RoleAdmin} {
 		id := uuid.NewString()
-		token, err := IssueToken(testSecret, "auth", "helmsman", id, "user@example.com", role, time.Hour)
+		token, err := IssueToken(testSecret, "auth", "helmsman", id, "user@example.com", role, time.Hour, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,6 +41,8 @@ func TestRejectInvalidTokens(t *testing.T) {
 		method jwt.SigningMethod
 		key    interface{}
 	}{
+		{"legacy session", func(c *Claims) { c.SessionVersion = 0 }, nil, nil},
+		{"negative session version", func(c *Claims) { c.SessionVersion = -1 }, nil, nil},
 		{"missing expiration", func(c *Claims) { c.ExpiresAt = nil }, nil, nil},
 		{"expired", func(c *Claims) { c.ExpiresAt = jwt.NewNumericDate(time.Now().Add(-time.Minute)) }, nil, nil},
 		{"missing issued at", func(c *Claims) { c.IssuedAt = nil }, nil, nil},
@@ -93,10 +95,18 @@ func TestRejectInvalidTokens(t *testing.T) {
 			t.Fatal("malformed token accepted")
 		}
 	}
-	if _, err := IssueToken("secret", "auth", "helmsman", uuid.NewString(), "u@example.com", RoleViewer, time.Hour); err == nil {
+	if _, err := IssueToken("secret", "auth", "helmsman", uuid.NewString(), "u@example.com", RoleViewer, time.Hour, 1); err == nil {
 		t.Fatal("weak key accepted")
 	}
-	if _, err := IssueToken(testSecret, "auth", "helmsman", "all", "u@example.com", RoleViewer, time.Hour); err == nil {
+	if _, err := IssueToken(testSecret, "auth", "helmsman", "all", "u@example.com", RoleViewer, time.Hour, 1); err == nil {
 		t.Fatal("invalid identity issued")
+	}
+}
+
+func TestIssueRejectsInvalidSessionVersions(t *testing.T) {
+	for _, version := range []int64{0, -1} {
+		if _, err := IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "user@example.test", RoleEditor, time.Hour, version); err == nil {
+			t.Fatal("invalid session version issued")
+		}
 	}
 }

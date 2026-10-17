@@ -65,7 +65,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteAppError(w, errors.NewInternal(err))
 		return
 	}
-	user := &repository.User{ID: uuid.New().String(), Email: req.Email, Password: string(hashed), Role: auth.RoleViewer}
+	user := &repository.User{ID: uuid.New().String(), Email: req.Email, Password: string(hashed), Role: auth.RoleViewer, SessionVersion: 1}
 	if err := h.repo.Create(user); err != nil {
 		if stdErrors.Is(err, repository.ErrEmailExists) {
 			httpx.WriteAppError(w, errors.NewConflict("user already exists"))
@@ -102,7 +102,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, err := auth.IssueToken(h.cfg.JWTSecret, h.cfg.JWTIssuer, h.cfg.JWTAudience,
-		user.ID, user.Email, user.Role, h.cfg.JWTExpiry)
+		user.ID, user.Email, user.Role, h.cfg.JWTExpiry, user.SessionVersion)
 	if err != nil {
 		httpx.WriteAppError(w, errors.NewInternal(err))
 		return

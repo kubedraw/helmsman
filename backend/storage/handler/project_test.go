@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"github.com/kubedraw/helmsman/backend/shared/authtest"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -46,10 +47,11 @@ func projectConfig() *config.Config {
 	return &config.Config{JWTSecret: testSecret, JWTIssuer: "auth", JWTAudience: "helmsman"}
 }
 func request(t *testing.T, endpoint http.Handler, method, path, body, user, role string) *httptest.ResponseRecorder {
+	authtest.SessionResolver(t, testSecret, "auth", "helmsman")
 	t.Helper()
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	if user != "" {
-		token, err := auth.IssueToken(testSecret, "auth", "helmsman", user, "u@example.com", role, time.Hour)
+		token, err := auth.IssueToken(testSecret, "auth", "helmsman", user, "u@example.com", role, time.Hour, 1)
 		if err != nil {
 			t.Fatal(err)
 		}

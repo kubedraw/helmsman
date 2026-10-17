@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/auth"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/testutil"
 	"math/big"
@@ -134,6 +135,18 @@ func TestOIDCCallbackVerificationAndReplay(t *testing.T) {
 				if !strings.HasPrefix(callback.Header().Get("Location"), h.Frontend+"/auth/complete#token=") {
 					t.Fatal("unsafe redirect")
 				}
+				target, parseErr := url.Parse(callback.Header().Get("Location"))
+				if parseErr != nil {
+					t.Fatal(parseErr)
+				}
+				raw, parseErr := url.QueryUnescape(strings.TrimPrefix(target.Fragment, "token="))
+				if parseErr != nil {
+					t.Fatal(parseErr)
+				}
+				session, parseErr := auth.ParseToken(raw, h.Config.JWTSecret, h.Config.JWTIssuer, h.Config.JWTAudience)
+				if parseErr != nil || session.SessionVersion != 1 {
+					t.Fatalf("OIDC issued an invalid session: %v", parseErr)
+				}
 				before := exchanges
 				again := httptest.NewRecorder()
 				h.CallbackHandler(again, request())
@@ -152,15 +165,18 @@ func TestIdentityMappingDoesNotLinkLocalEmail(t *testing.T) {
 	if _, e := db.Exec("INSERT INTO users(id,email,password,role) VALUES($1,'local@example.test','hash','admin')", local); e != nil {
 		t.Fatal(e)
 	}
-	if _, _, _, e := h.Identity(ctx, "foreign", "local@example.test"); e != ErrEmailCollision {
+	if _, _, _, _, e := h.Identity(ctx, "foreign", "local@example.test"); e != ErrEmailCollision {
 		t.Fatal(e)
 	}
-	id, email, role, e := h.Identity(ctx, "sso-subject", "sso@example.test")
+	id, email, role, _, e := h.Identity(ctx, "sso-subject", "sso@example.test")
 	if e != nil || role != "viewer" {
 		t.Fatal(e, role)
 	}
-	id2, email2, role2, e := h.Identity(ctx, "sso-subject", "changed@example.test")
-	if e != nil || id != id2 || email != email2 || role2 != "viewer" {
+	if _, e := db.Exec("UPDATE users SET role='editor' WHERE id=$1", id); e != nil {
+		t.Fatal(e)
+	}
+	id2, email2, role2, version2, e := h.Identity(ctx, "sso-subject", "changed@example.test")
+	if e != nil || id != id2 || email != email2 || role2 != "editor" || version2 != 2 {
 		t.Fatal("mapping changed", e)
 	}
 }

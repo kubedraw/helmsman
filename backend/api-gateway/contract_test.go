@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/kubedraw/helmsman/backend/shared/authtest"
 	"go.uber.org/zap"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ func proxyMap(handler http.Handler) map[string]http.Handler {
 }
 
 func TestEveryDocumentedGatewayRouteIsRegistered(t *testing.T) {
+	authtest.SessionResolver(t, "test-only-secret-012345678901234567890123456789", "auth", "helmsman")
 	cfg := gatewayConfig()
 	doc, err := api.Document()
 	if err != nil {
@@ -33,7 +35,7 @@ func TestEveryDocumentedGatewayRouteIsRegistered(t *testing.T) {
 	called := false
 	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(204) })
 	endpoint := newRouter(cfg, proxyMap(upstream))
-	token, err := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", "editor", time.Hour)
+	token, err := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", "editor", time.Hour, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +76,7 @@ func TestEveryDocumentedGatewayRouteIsRegistered(t *testing.T) {
 }
 
 func TestProxyPreservesVersionQueryJWTAndCorrelationID(t *testing.T) {
+	authtest.SessionResolver(t, "test-only-secret-012345678901234567890123456789", "auth", "helmsman")
 	received := make(chan *http.Request, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received <- r.Clone(r.Context())
@@ -83,7 +86,7 @@ func TestProxyPreservesVersionQueryJWTAndCorrelationID(t *testing.T) {
 	defer upstream.Close()
 	cfg := gatewayConfig()
 	endpoint := middleware.Stack(cfg, zap.NewNop(), newRouter(cfg, proxyMap(newProxy(upstream.URL))))
-	token, _ := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", "viewer", time.Hour)
+	token, _ := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", "viewer", time.Hour, 1)
 	id := uuid.NewString()
 	request := httptest.NewRequest("GET", "/api/v1/catalog?format=json", nil)
 	request.Header.Set("Authorization", "Bearer "+token)
@@ -108,6 +111,7 @@ func TestProxyPreservesVersionQueryJWTAndCorrelationID(t *testing.T) {
 
 // The documented access matrix must agree with the actual gateway middleware.
 func TestDocumentedSecurityAndRolesMatchGateway(t *testing.T) {
+	authtest.SessionResolver(t, "test-only-secret-012345678901234567890123456789", "auth", "helmsman")
 	doc, err := api.Document()
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +153,7 @@ func TestDocumentedSecurityAndRolesMatchGateway(t *testing.T) {
 							allowed = true
 						}
 					}
-					token, err := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", role, time.Hour)
+					token, err := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", role, time.Hour, 1)
 					if err != nil {
 						t.Fatal(err)
 					}

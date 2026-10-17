@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/kubedraw/helmsman/backend/shared/authtest"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 )
 
 func TestDirectServiceAuthorization(t *testing.T) {
+	authtest.SessionResolver(t, "test-only-secret-012345678901234567890123456789", "auth", "helmsman")
 	secret := "test-only-secret-012345678901234567890123456789"
 	cfg := &config.Config{JWTSecret: secret, JWTIssuer: "auth", JWTAudience: "helmsman"}
 	endpoint := newRouter(cfg)
@@ -23,7 +25,7 @@ func TestDirectServiceAuthorization(t *testing.T) {
 			t.Run(route.path+role, func(t *testing.T) {
 				r := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
 				if role != "" {
-					token, err := auth.IssueToken(secret, "auth", "helmsman", uuid.NewString(), "u@example.com", role, time.Hour)
+					token, err := auth.IssueToken(secret, "auth", "helmsman", uuid.NewString(), "u@example.com", role, time.Hour, 1)
 					if err != nil {
 						t.Fatal(err)
 					}
