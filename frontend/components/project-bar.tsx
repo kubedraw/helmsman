@@ -40,6 +40,7 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
     else await workspace.deleteProject(pending.project.id)
     setPending(null)
   }
+  const reloading = pending?.kind === "open" && state.saveConflict && pending.project.id === state.project?.id
   const status = state.operation ? "Working…" : dirty ? "Unsaved changes" : state.notice ?? (state.project ? "Saved" : "Draft")
 
   return (
@@ -53,9 +54,10 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
             placeholder="Description" rows={1} disabled={!canWrite || busy}
             className="h-8 min-w-40 flex-1 resize-none rounded-lg border border-input bg-background px-3 py-1 text-sm outline-none focus:border-ring disabled:opacity-50" />
           <span role="status" className={"mr-2 text-xs " + (dirty ? "text-[var(--warning)]" : "text-muted-foreground")}>{status}</span>
+          {state.project && <span className="text-xs text-muted-foreground">Revision {state.project.revision}</span>}
           <Button variant="outline" size="sm" onClick={requestNew} disabled={!canWrite || busy}><FilePlus2 />New</Button>
           <Button variant="outline" size="sm" onClick={() => { setLibraryOpen(true); void workspace.loadList() }} disabled={busy}><FolderOpen />Projects</Button>
-          <Button size="sm" onClick={() => { void workspace.save() }} disabled={!canWrite || busy}>
+          <Button size="sm" onClick={() => { void workspace.save() }} disabled={!canWrite || busy || state.saveConflict}>
             {state.operation === "save" ? <Loader2 className="animate-spin" /> : <Save />}
             {state.project ? "Save project" : "Create project"}
           </Button>
@@ -63,7 +65,15 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
             onClick={() => { if (state.project) setPending({ kind: "delete", project: state.project }) }}><Trash2 /></Button>
         </div>
         {!canWrite && <p className="mt-1 text-xs text-muted-foreground">Read-only access. An editor or administrator can create, save and delete projects.</p>}
-        {state.error && <p role="alert" className="mt-2 break-words text-sm text-destructive">{state.error}</p>}
+        {state.saveConflict ? <div role="alert" className="mt-2 rounded-lg border border-border p-3 text-sm">
+          <p>{state.error ?? "The project changed on the server."}</p>
+          <p className="mt-1">Your local changes are still in the editor. Open the latest server version or save a separate copy.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={busy || !state.project}
+              onClick={() => { if (state.project) setPending({ kind: "open", project: state.project }) }}>Open server version</Button>
+            <Button size="sm" disabled={!canWrite || busy} onClick={() => { void workspace.saveCopy() }}>Save as copy</Button>
+          </div>
+        </div> : state.error && <p role="alert" className="mt-2 break-words text-sm text-destructive">{state.error}</p>}
       </section>
 
       <DialogBox open={libraryOpen} onOpenChange={setLibraryOpen} dismissible={!busy} title="Your projects"
@@ -93,9 +103,10 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
       </DialogBox>
 
       <DialogBox open={pending !== null} onOpenChange={(open) => { if (!open) setPending(null) }} dismissible={!busy}
-        title={pending?.kind === "delete" ? "Delete project?" : "Discard unsaved changes?"}
+        title={pending?.kind === "delete" ? "Delete project?" : reloading ? "Open server version?" : "Discard unsaved changes?"}
         description={pending?.kind === "delete"
           ? 'Delete "' + pending.project.name + '" and its saved graph? This cannot be undone.' + (pending.project.id === state.project?.id && dirty ? " Your unsaved changes will also be discarded." : "")
+          : reloading ? "Opening the server version will discard your local changes. Cancel and save a copy first if you want to keep them."
           : "Your current changes have not been saved. Save the project first if you want to keep them."}>
         {state.error && <p role="alert" className="mb-3 text-sm text-destructive">{state.error}</p>}
         <div className="flex justify-end gap-2">

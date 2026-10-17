@@ -71,7 +71,7 @@ func TestPostgresFreshDatabaseConcurrentStartupAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 11 {
+	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 12 {
 		t.Fatalf("count=%d err=%v", count, err)
 	}
 	if _, err := db.Exec("INSERT INTO users (email,password) VALUES ('fresh@example.com','test-hash')"); err != nil {
@@ -193,4 +193,48 @@ func TestPostgresCanceledLockWaitDoesNotApplySchema(t *testing.T) {
 	if err := Apply(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestPostgresProjectRevisionUpgradePreservesExistingData(t *testing.T) {
+	db := testDatabase(t)
+	previous := fstest.MapFS{}
+	for _, migration := range mustLoadProjectMigrations(t) {
+		if migration.version < 12 {
+			previous["sql/"+migration.name] = &fstest.MapFile{Data: []byte(migration.sql)}
+		}
+	}
+	if err := apply(context.Background(), db, previous); err != nil {
+		t.Fatal(err)
+	}
+	user, project := uuid.NewString(), uuid.NewString()
+	if _, err := db.Exec("INSERT INTO users(id,email,password,role) VALUES($1,'upgrade@example.test','hash','editor')", user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO projects(id,user_id,name,description,revision,topology) VALUES($1,$2,'Existing','Keep description',7,$3)", project, user, `{"nodes":[],"edges":[]}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	var name, description string
+	var revision int64
+	if err := db.QueryRow("SELECT name,description,revision FROM projects WHERE id=$1", project).Scan(&name, &description, &revision); err != nil || name != "Existing" || description != "Keep description" || revision != 7 {
+		t.Fatal("upgrade lost project data", revision, err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := Apply(context.Background(), db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.QueryRow("UPDATE projects SET description='Edited' WHERE id=$1 RETURNING revision", project).Scan(&revision); err != nil || revision != 8 {
+		t.Fatal("metadata revision not upgraded", revision, err)
+	}
+}
+func mustLoadProjectMigrations(t *testing.T) []migration {
+	t.Helper()
+	result, err := load(scripts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
 }

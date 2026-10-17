@@ -9,8 +9,8 @@ const catalog = JSON.parse(readFileSync(new URL("../../backend/shared/catalog/ca
 const userId = "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
 const requestId = "7306d6c4-f70f-494c-85a5-1c17c684871a"
 
-async function fixture(page, { role = "editor", projects = [] } = {}) {
-  const records = new Map(projects.map((project) => [project.id, structuredClone(project)]))
+async function fixture(page, { role = "editor", projects = [], sharedRecords } = {}) {
+  const records = sharedRecords ?? new Map(projects.map((project) => [project.id, structuredClone(project)]))
   const writes = []
   const errors = []
   let failSave = false
@@ -45,8 +45,12 @@ async function fixture(page, { role = "editor", projects = [] } = {}) {
       return route.fulfill({ status: 204 })
     }
     const previous = records.get(id)
+    const { expected_revision, ...body } = request.postDataJSON()
+    if (method === "PUT" && (!previous || expected_revision !== previous.revision)) {
+      return json(409, { error: { code: "conflict", message: "Project changed" }, request_id: requestId })
+    }
     const saved = {
-      ...previous, ...request.postDataJSON(), id: previous?.id ?? randomUUID(), user_id: userId,
+      ...previous, ...body, revision: (previous?.revision ?? 0) + 1, id: previous?.id ?? randomUUID(), user_id: userId,
       status: "draft", created_at: previous?.created_at ?? new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }
@@ -61,7 +65,7 @@ async function fixture(page, { role = "editor", projects = [] } = {}) {
 
 const legacy = () => ({
   id: randomUUID(), user_id: userId, name: "Legacy project", description: "Without editor metadata",
-  status: "draft", created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  revision: 1, status: "draft", created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   topology: { nodes: [{ id: "legacy-worker", type: "worker", name: "old-host", properties: { cpu: "4" } }], edges: [] },
 })
 const bar = (page) => page.getByRole("region", { name: "Project workspace" })
@@ -183,4 +187,69 @@ test("a failed save preserves the draft and exposes the request ID", async ({ pa
   await expect(page.locator(".react-flow__node")).toHaveCount(5)
   expect(state.records.size).toBe(0)
   expect(state.errors).toEqual([])
+})
+
+
+test("two tabs keep the losing graph and save a separate copy without replacing the winner", async ({ page, context }) => {
+  const first = await fixture(page)
+  await page.getByRole("textbox", { name: "Project name" }).fill("Shared cluster")
+  await bar(page).getByRole("button", { name: "Create project" }).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  const originalId = [...first.records.keys()][0]
+  const other = await context.newPage()
+  const second = await fixture(other, { sharedRecords: first.records })
+  await expect(other.getByRole("textbox", { name: "Project name" })).toHaveValue("Shared cluster")
+  await page.getByRole("textbox", { name: "Project name" }).fill("Winner")
+  await bar(page).getByRole("button", { name: "Save project" }).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  await other.getByRole("textbox", { name: "Project name" }).fill("Keep my graph")
+  await other.getByRole("button", { name: /^Worker/ }).click()
+  await expect(other.locator(".react-flow__node")).toHaveCount(6)
+  await bar(other).getByRole("button", { name: "Save project" }).click()
+  await expect(bar(other).getByRole("alert")).toContainText(requestId)
+  await expect(bar(other).getByRole("button", { name: "Save project" })).toBeDisabled()
+  await expect(other.locator(".react-flow__node")).toHaveCount(6)
+  expect(first.records.get(originalId).name).toBe("Winner")
+  expect(first.records.get(originalId).topology.nodes).toHaveLength(5)
+  expect(first.records.get(originalId).revision).toBe(2)
+  await bar(other).getByRole("button", { name: "Save as copy" }).click()
+  await expect(bar(other).getByRole("status")).toHaveText("Project saved as a separate copy.")
+  await expect(other.getByRole("textbox", { name: "Project name" })).toHaveValue("Keep my graph (copy)")
+  expect(first.records.size).toBe(2)
+  const copy = [...first.records.values()].find(project => project.id !== originalId)
+  expect(copy.topology.nodes).toHaveLength(6)
+  expect(copy.revision).toBe(1)
+  expect(first.records.get(originalId).name).toBe("Winner")
+  await other.reload()
+  await expect(other.getByRole("textbox", { name: "Project name" })).toHaveValue("Keep my graph (copy)")
+  await expect(other.locator(".react-flow__node")).toHaveCount(6)
+  expect([...first.errors, ...second.errors]).toEqual([])
+})
+
+test("conflict reload requires confirmation and opens the latest server revision", async ({ page, context }) => {
+  const first = await fixture(page)
+  await bar(page).getByRole("button", { name: "Create project" }).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  const other = await context.newPage()
+  const second = await fixture(other, { sharedRecords: first.records })
+  await page.getByRole("textbox", { name: "Project description" }).fill("Latest server description")
+  await bar(page).getByRole("button", { name: "Save project" }).click()
+  await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+  await other.getByRole("textbox", { name: "Project description" }).fill("Keep until confirmed")
+  await bar(other).getByRole("button", { name: "Save project" }).click()
+  await expect(bar(other).getByRole("alert")).toContainText("Your local changes")
+  await bar(other).getByRole("button", { name: "Open server version" }).click()
+  const confirmation = other.getByRole("dialog", { name: "Open server version?" })
+  await confirmation.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(other.getByRole("textbox", { name: "Project description" })).toHaveValue("Keep until confirmed")
+  await bar(other).getByRole("button", { name: "Open server version" }).click()
+  await confirmation.getByRole("button", { name: "Discard and continue" }).click()
+  await expect(other.getByRole("textbox", { name: "Project description" })).toHaveValue("Latest server description")
+  await expect(bar(other).getByRole("alert")).toHaveCount(0)
+  await expect(bar(other)).toContainText("Revision 2")
+  await other.getByRole("textbox", { name: "Project description" }).fill("Saved after reload")
+  await bar(other).getByRole("button", { name: "Save project" }).click()
+  await expect(bar(other).getByRole("status")).toHaveText("Project saved.")
+  expect([...first.records.values()][0].revision).toBe(3)
+  expect([...first.errors, ...second.errors]).toEqual([])
 })

@@ -17,9 +17,9 @@ func TestSpecificationAndSerializedDTOsAgree(t *testing.T) {
 	for name, value := range map[string]interface{}{
 		"RegisterResponse":     RegisterResponse{ID: id, Email: "user@example.com", Role: Viewer},
 		"LoginResponse":        LoginResponse{Token: "signed-token"},
-		"Project":              Project{ID: id, Name: "project", UserID: id, CreatedAt: now, UpdatedAt: now},
+		"Project":              Project{Revision: 1, ID: id, Name: "project", UserID: id, CreatedAt: now, UpdatedAt: now},
 		"CreateProjectRequest": CreateProjectRequest{Name: "project"},
-		"UpdateProjectRequest": UpdateProjectRequest{},
+		"UpdateProjectRequest": UpdateProjectRequest{ExpectedRevision: 1},
 		"Topology":             topology,
 		"ValidateResponse":     ValidateResponse{Valid: true, Errors: []FieldError{}},
 		"GenerateResponse":     GenerateResponse{BundleVersion: "1", TopologyHash: strings.Repeat("0", 64), Artifacts: []Artifact{}, Steps: []GenerationStep{}, Warnings: []FieldError{}},
