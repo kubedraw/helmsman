@@ -42,7 +42,7 @@ func TestEveryDocumentedGatewayRouteIsRegistered(t *testing.T) {
 	for path, item := range doc.Paths.Map() {
 		for method := range item.Operations() {
 			t.Run(method+path, func(t *testing.T) {
-				url := strings.ReplaceAll(path, "{id}", uuid.NewString())
+				url := strings.ReplaceAll(strings.ReplaceAll(path, "{id}", uuid.NewString()), "{revision}", "1")
 				request := httptest.NewRequest(method, url, strings.NewReader("{}"))
 				if path == "/api/v1/auth/session" && method != "POST" {
 					cookieToken, e := auth.IssueBrowserToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", "editor", time.Hour, 1, uuid.NewString())
@@ -137,7 +137,7 @@ func TestDocumentedSecurityAndRolesMatchGateway(t *testing.T) {
 				cfg := gatewayConfig()
 				cfg.BrowserOrigin = "http://localhost:3000"
 				endpoint := newRouter(cfg, proxyMap(upstream))
-				url := strings.ReplaceAll(path, "{id}", uuid.NewString())
+				url := strings.ReplaceAll(strings.ReplaceAll(path, "{id}", uuid.NewString()), "{revision}", "1")
 				public := operation.Security != nil && len(*operation.Security) == 0
 				w := httptest.NewRecorder()
 				endpoint.ServeHTTP(w, httptest.NewRequest(method, url, nil))

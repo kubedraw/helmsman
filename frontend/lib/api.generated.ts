@@ -112,6 +112,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** List project snapshots using current project access */
+        get: operations["listProjectRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/revisions/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        /** Read an immutable project snapshot */
+        get: operations["getProjectRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{id}/revisions/{revision}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore saved content as the current project, preserving current access
+         * @description Requires current write access and expected_revision. Existing snapshots and job results stay unchanged.
+         */
+        post: operations["restoreProjectRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/validate": {
         parameters: {
             query?: never;
@@ -638,6 +700,41 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        ProjectRevisionSummary: {
+            /** Format: uuid */
+            project_id: string;
+            /** Format: int64 */
+            revision: number;
+            name: string;
+            status: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            actor_id?: string;
+        };
+        ProjectRevision: {
+            /** Format: uuid */
+            project_id: string;
+            /** Format: int64 */
+            revision: number;
+            name: string;
+            description: string;
+            status: string;
+            topology: components["schemas"]["StoredTopology"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            actor_id?: string;
+        };
+        ProjectRevisionPage: {
+            items: components["schemas"]["ProjectRevisionSummary"][];
+            /** Format: int64 */
+            next_before?: number;
+        };
+        RestoreProjectRevisionRequest: {
+            /** Format: int64 */
+            expected_revision: number;
         };
         CreateProjectRequest: {
             /** Format: uuid */
@@ -1298,6 +1395,84 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listProjectRevisions: {
+        parameters: {
+            query?: {
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Descending revisions; summaries exclude graph bodies. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRevisionPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getProjectRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Historical metadata and graph; current project permissions apply. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRevision"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreProjectRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreProjectRevisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated current project; restoring identical content is a no-op. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
             };
             default: components["responses"]["Error"];
         };

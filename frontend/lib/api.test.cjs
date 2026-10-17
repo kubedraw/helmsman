@@ -133,3 +133,24 @@ test("an old API 401 cannot clear a newer browser sign-in",async(t)=>{
  await assert.rejects(oldRequest)
  assert.ok(getSession(),"late 401 cleared the new identity")
 })
+
+test("history uses typed paths, cursor pagination and the current revision for restore", async t => {
+  browser(t); setIdentity()
+  const calls=[]
+  t.mock.method(global,"fetch",async(url,init)=>{calls.push({url,init});return Response.json({})})
+  const controller=new AbortController()
+  await api.listProjectRevisions("project/id",undefined,{signal:controller.signal})
+  await api.listProjectRevisions("project/id",7,{signal:controller.signal})
+  await api.getProjectRevision("project/id",3,{signal:controller.signal})
+  await api.restoreProjectRevision("project/id",3,9,{signal:controller.signal})
+  assert.deepEqual(calls.map(value=>value.url),[
+    "/api/v1/projects/project%2Fid/revisions",
+    "/api/v1/projects/project%2Fid/revisions?before=7",
+    "/api/v1/projects/project%2Fid/revisions/3",
+    "/api/v1/projects/project%2Fid/revisions/3/restore",
+  ])
+  assert.deepEqual(JSON.parse(calls[3].init.body),{expected_revision:9})
+  assert.equal(calls[3].init.method,"POST")
+  assert.equal(calls[3].init.headers.get("X-Helmsman-CSRF"),"c".repeat(43))
+  assert.ok(calls.every(value=>value.init.signal===controller.signal))
+})

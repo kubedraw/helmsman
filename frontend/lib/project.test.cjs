@@ -443,3 +443,113 @@ test("missing and unsafe server revisions never replace a draft or allow an unch
     assert.equal(updates, 0)
   }
 })
+
+function savedRevision(revision=1,overrides={}) {
+ const p=project()
+ return {project_id:id,revision,name:"Historical "+revision,description:"Saved description",status:"draft",topology:p.topology,created_at:p.created_at,...overrides}
+}
+test("browsing and paginating history never replaces a dirty graph or its loaded revision",async()=>{
+ const calls=[]
+ const workspace=new ProjectWorkspace(user,"editor",initial(),{storage:storage(),api:fakeAPI({
+  get:async()=>({...project(),revision:3}),
+  history:async(projectId,before)=>{calls.push([projectId,before]);return before?{items:[savedRevision(1)]}:{items:[savedRevision(3),savedRevision(2)],next_before:2}},
+  revision:async(_id,revision)=>savedRevision(revision),
+ })})
+ await workspace.openProject(id);workspace.setName("Unsaved local draft")
+ const before=workspace.getSnapshot()
+ assert.equal(await workspace.loadHistory(),true)
+ assert.equal(await workspace.loadHistory(true),true)
+ assert.deepEqual(calls,[[id,undefined],[id,2]])
+ assert.deepEqual(workspace.getSnapshot().revisions.map(v=>v.revision),[3,2,1])
+ assert.equal(await workspace.previewRevision(1),true)
+ assert.equal(workspace.getSnapshot().selectedRevision.revision,1)
+ assert.equal(workspace.getSnapshot().nodes,before.nodes)
+ assert.equal(workspace.getSnapshot().baseline,before.baseline)
+ assert.equal(workspace.getSnapshot().project.revision,3)
+ assert.equal(workspace.getSnapshot().name,"Unsaved local draft")
+ assert.equal(workspace.isDirty(),true)
+})
+test("restoring content uses the editor revision and activates the returned new revision",async()=>{
+ const calls=[]
+ const old=savedRevision(1)
+ const workspace=new ProjectWorkspace(user,"editor",initial(),{storage:storage(),api:fakeAPI({
+  get:async()=>({...project(),revision:3}),
+  restore:async(projectId,revision,expected,options)=>{calls.push([projectId,revision,expected,options.signal]);return {...project(old.topology),name:old.name,description:old.description,revision:4}},
+ })})
+ await workspace.openProject(id);workspace.setName("Confirmed discarded draft")
+ assert.equal(await workspace.restoreRevision(1),true)
+ assert.equal(calls[0][2],3)
+ assert.equal(calls[0][0],id)
+ assert.equal(calls[0][1],1)
+ assert.ok(calls[0][3] instanceof AbortSignal)
+ assert.equal(workspace.getSnapshot().project.revision,4)
+ assert.equal(workspace.getSnapshot().name,old.name)
+ assert.equal(workspace.getSnapshot().selectedRevision,null)
+ assert.equal(workspace.isDirty(),false)
+ assert.match(workspace.getSnapshot().notice,/1 restored as revision 4/)
+})
+test("failed and stale restores keep local edits; stale restores enter conflict recovery",async()=>{
+ for(const status of [503,409]){
+  let calls=0
+  const workspace=new ProjectWorkspace(user,"editor",initial(),{storage:storage(),api:fakeAPI({
+   restore:async()=>{calls++;throw new ApiError("Restore unavailable",status,status===409?"conflict":"internal_error","restore-request")},
+  })})
+  await workspace.openProject(id);workspace.setName("Keep my draft")
+  workspace.setViewport({x:10,y:20,zoom:2})
+  const before=workspace.getSnapshot()
+  assert.equal(await workspace.restoreRevision(1),false)
+  assert.equal(workspace.getSnapshot().name,"Keep my draft")
+  assert.equal(workspace.getSnapshot().nodes,before.nodes)
+  assert.equal(workspace.getSnapshot().project,before.project)
+  assert.equal(workspace.getSnapshot().baseline,before.baseline)
+  assert.deepEqual(workspace.getViewport(),{x:10,y:20,zoom:2})
+  assert.match(workspace.getSnapshot().error,/restore-request/)
+  assert.equal(workspace.getSnapshot().saveConflict,status===409)
+  if(status===409){assert.equal(await workspace.restoreRevision(1),false);assert.equal(calls,1)}
+ }
+ const viewer=new ProjectWorkspace(user,"viewer",initial(),{storage:storage(),api:fakeAPI({restore:async()=>{throw new Error("viewer wrote")}})})
+ await viewer.openProject(id)
+ assert.equal(await viewer.restoreRevision(1),false)
+})
+test("history and restore responses after disposal cannot change the editor",async()=>{
+ for(const operation of ["history","revision","restore"]){
+  const completion=deferred()
+  const api=fakeAPI({[operation]:async()=>completion.promise})
+  const workspace=new ProjectWorkspace(user,"editor",initial(),{storage:storage(),api})
+  await workspace.openProject(id)
+  const pending=operation==="history"?workspace.loadHistory():operation==="revision"?workspace.previewRevision(1):workspace.restoreRevision(1)
+  workspace.dispose();const before=workspace.getSnapshot()
+  completion.resolve(operation==="history"?{items:[savedRevision()]}:operation==="revision"?savedRevision():{...project(),revision:2})
+  assert.equal(await pending,false)
+  assert.equal(workspace.getSnapshot(),before)
+ }
+})
+test("malformed or foreign history cannot replace existing editor data",async()=>{
+ for(const page of [
+  {items:[savedRevision(1,{project_id:"foreign"})]},
+  {items:[savedRevision(1),savedRevision(2)]},
+  {items:[savedRevision(2)],next_before:3},
+  {items:[],next_before:1},
+ ]){
+  const workspace=new ProjectWorkspace(user,"editor",initial(),{storage:storage(),api:fakeAPI({history:async()=>page})})
+  await workspace.openProject(id);workspace.setName("Keep")
+  assert.equal(await workspace.loadHistory(),false)
+  assert.equal(workspace.getSnapshot().name,"Keep")
+  assert.deepEqual(workspace.getSnapshot().revisions,[])
+  assert.equal(workspace.isDirty(),true)
+ }
+ for(const value of [
+  savedRevision(1,{topology:{nodes:null,edges:[]}}),
+  savedRevision(1,{project_id:"foreign"}),
+  savedRevision(2),
+ ]){
+  const workspace=new ProjectWorkspace(user,"editor",initial(),{storage:storage(),api:fakeAPI({revision:async()=>value})})
+  await workspace.openProject(id);workspace.setName("Local edits")
+  const nodes=workspace.getSnapshot().nodes
+  assert.equal(await workspace.previewRevision(1),false)
+  assert.equal(workspace.getSnapshot().selectedRevision,null)
+  assert.equal(workspace.getSnapshot().nodes,nodes)
+  assert.equal(workspace.getSnapshot().name,"Local edits")
+ }
+
+})

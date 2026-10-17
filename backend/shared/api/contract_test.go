@@ -15,19 +15,22 @@ func TestSpecificationAndSerializedDTOsAgree(t *testing.T) {
 	id := "2b0abc58-1df2-4f5e-9f11-9a529ef2c023"
 	topology := Topology{Nodes: []Node{{ID: "cp", Type: NodeTypeControlPlane, Name: "cp", Properties: map[string]string{"port": "6443"}}}, Edges: []Edge{}}
 	for name, value := range map[string]interface{}{
-		"RegisterResponse":     RegisterResponse{ID: id, Email: "user@example.com", Role: Viewer},
-		"LoginResponse":        LoginResponse{Token: "signed-token"},
-		"Project":              Project{Revision: 1, ID: id, Name: "project", UserID: id, CreatedAt: now, UpdatedAt: now},
-		"CreateProjectRequest": CreateProjectRequest{Name: "project"},
-		"UpdateProjectRequest": UpdateProjectRequest{ExpectedRevision: 1},
-		"Topology":             topology,
-		"ValidateResponse":     ValidateResponse{Valid: true, Errors: []FieldError{}},
-		"GenerateResponse":     GenerateResponse{BundleVersion: "1", TopologyHash: strings.Repeat("0", 64), Artifacts: []Artifact{}, Steps: []GenerationStep{}, Warnings: []FieldError{}},
-		"AnalyzeResponse":      AnalyzeResponse{Errors: []FieldError{{Field: "nodes", Message: "empty graph"}}, Warnings: []FieldError{}, NodeOrder: []string{}, Stages: []AnalysisStage{}, Dependencies: []AnalysisDependency{}, Ha: HAReport{Mode: "stacked"}},
-		"ApplyRequest":         ApplyRequest{Host: "host", User: "operator", Key: "private-key-placeholder", Command: "true"},
-		"ApplyResponse":        ApplyResponse{Status: Success},
-		"Catalog":              Catalog{Revision: "test", Components: []CatalogComponent{{Kind: NodeTypeWorker, Label: "Worker", Category: CatalogComponentCategoryCompute, PropertyOrder: []string{}, Versions: []ComponentVersion{}, Requires: []NodeType{}, SettingsSchema: SettingsSchema{Type: Object, Properties: map[string]SettingSchema{}, Required: []string{}}}}, CompatibilityRules: []CompatibilityRule{}, KubernetesVersions: []KubernetesVersion{}, CNIs: []CNI{}, HelmCharts: []HelmChart{}},
-		"Health":               Health{Status: Ok},
+		"RegisterResponse":              RegisterResponse{ID: id, Email: "user@example.com", Role: Viewer},
+		"LoginResponse":                 LoginResponse{Token: "signed-token"},
+		"Project":                       Project{Revision: 1, ID: id, Name: "project", UserID: id, CreatedAt: now, UpdatedAt: now},
+		"ProjectRevision":               ProjectRevision{ProjectID: id, Revision: 1, Name: "project", CreatedAt: now},
+		"ProjectRevisionPage":           ProjectRevisionPage{Items: []ProjectRevisionSummary{}},
+		"RestoreProjectRevisionRequest": RestoreProjectRevisionRequest{ExpectedRevision: 1},
+		"CreateProjectRequest":          CreateProjectRequest{Name: "project"},
+		"UpdateProjectRequest":          UpdateProjectRequest{ExpectedRevision: 1},
+		"Topology":                      topology,
+		"ValidateResponse":              ValidateResponse{Valid: true, Errors: []FieldError{}},
+		"GenerateResponse":              GenerateResponse{BundleVersion: "1", TopologyHash: strings.Repeat("0", 64), Artifacts: []Artifact{}, Steps: []GenerationStep{}, Warnings: []FieldError{}},
+		"AnalyzeResponse":               AnalyzeResponse{Errors: []FieldError{{Field: "nodes", Message: "empty graph"}}, Warnings: []FieldError{}, NodeOrder: []string{}, Stages: []AnalysisStage{}, Dependencies: []AnalysisDependency{}, Ha: HAReport{Mode: "stacked"}},
+		"ApplyRequest":                  ApplyRequest{Host: "host", User: "operator", Key: "private-key-placeholder", Command: "true"},
+		"ApplyResponse":                 ApplyResponse{Status: Success},
+		"Catalog":                       Catalog{Revision: "test", Components: []CatalogComponent{{Kind: NodeTypeWorker, Label: "Worker", Category: CatalogComponentCategoryCompute, PropertyOrder: []string{}, Versions: []ComponentVersion{}, Requires: []NodeType{}, SettingsSchema: SettingsSchema{Type: Object, Properties: map[string]SettingSchema{}, Required: []string{}}}}, CompatibilityRules: []CompatibilityRule{}, KubernetesVersions: []KubernetesVersion{}, CNIs: []CNI{}, HelmCharts: []HelmChart{}},
+		"Health":                        Health{Status: Ok},
 	} {
 		t.Run(name, func(t *testing.T) {
 			data, err := json.Marshal(value)

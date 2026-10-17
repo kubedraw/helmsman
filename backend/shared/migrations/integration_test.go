@@ -71,7 +71,7 @@ func TestPostgresFreshDatabaseConcurrentStartupAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 12 {
+	if err := db.QueryRow("SELECT count(*) FROM helmsman_schema_migrations").Scan(&count); err != nil || count != 13 {
 		t.Fatalf("count=%d err=%v", count, err)
 	}
 	if _, err := db.Exec("INSERT INTO users (email,password) VALUES ('fresh@example.com','test-hash')"); err != nil {
@@ -237,4 +237,46 @@ func mustLoadProjectMigrations(t *testing.T) []migration {
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestPostgresHistoryUpgradeCapturesOnlyExistingCurrentRevision(t *testing.T) {
+	db := testDatabase(t)
+	previous := fstest.MapFS{}
+	for _, m := range mustLoadProjectMigrations(t) {
+		if m.version < 13 {
+			previous["sql/"+m.name] = &fstest.MapFile{Data: []byte(m.sql)}
+		}
+	}
+	if err := apply(context.Background(), db, previous); err != nil {
+		t.Fatal(err)
+	}
+	user, project := uuid.NewString(), uuid.NewString()
+	if _, err := db.Exec("INSERT INTO users(id,email,password,role) VALUES($1,'baseline@history.test','hash','editor')", user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO projects(id,user_id,name,description,revision) VALUES($1,$2,'Existing','Keep me',7)", project, user); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	var revision int64
+	var name, description string
+	var actor sql.NullString
+	if err := db.QueryRow("SELECT count(*) FROM project_revisions WHERE project_id=$1", project).Scan(&count); err != nil || count != 1 {
+		t.Fatal("invented history or duplicate baseline", count, err)
+	}
+	if err := db.QueryRow("SELECT revision,name,description,actor_id FROM project_revisions WHERE project_id=$1", project).Scan(&revision, &name, &description, &actor); err != nil || revision != 7 || name != "Existing" || description != "Keep me" || actor.Valid {
+		t.Fatal("baseline changed existing data", err)
+	}
+	if _, err := db.Exec("UPDATE projects SET name='Next' WHERE id=$1", project); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM project_revisions WHERE project_id=$1", project).Scan(&count); err != nil || count != 2 {
+		t.Fatal("new version not captured", count, err)
+	}
 }

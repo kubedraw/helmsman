@@ -21,6 +21,9 @@ func (h *ProjectHandler) Routes(cfg *config.Config, stores ...*templates.Store) 
 	mux.Handle("POST /api/v1/projects", protect(http.HandlerFunc(h.Create)))
 	mux.Handle("PUT /api/v1/projects/{id}", protect(http.HandlerFunc(h.Update)))
 	mux.Handle("DELETE /api/v1/projects/{id}", protect(http.HandlerFunc(h.Delete)))
+	mux.Handle("GET /api/v1/projects/{id}/revisions", protect(http.HandlerFunc(h.ListRevisions)))
+	mux.Handle("GET /api/v1/projects/{id}/revisions/{revision}", protect(http.HandlerFunc(h.GetRevision)))
+	mux.Handle("POST /api/v1/projects/{id}/revisions/{revision}/restore", protect(http.HandlerFunc(h.RestoreRevision)))
 	if len(stores) > 0 {
 		h := &TemplateHandler{Store: stores[0]}
 		mux.Handle("GET /api/v1/templates", protect(http.HandlerFunc(h.List)))

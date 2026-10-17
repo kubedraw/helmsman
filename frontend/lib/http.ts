@@ -25,10 +25,11 @@ export class ApiError extends Error {
 interface JSONRequestOptions extends RequestInit {
   onUnauthorized?: () => void
   pathParams?: Record<string, string>
+  queryParams?: Record<string, string | number | undefined>
 }
 
 export async function requestJSON<T>(path: ApiPath, options: JSONRequestOptions = {}): Promise<T> {
-  const { onUnauthorized, pathParams, ...init } = options
+  const { onUnauthorized, pathParams, queryParams, ...init } = options
   const headers = new Headers(init.headers)
   headers.set("Accept", "application/json")
   if (init.body != null) headers.set("Content-Type", "application/json")
@@ -38,8 +39,11 @@ export async function requestJSON<T>(path: ApiPath, options: JSONRequestOptions 
     if (value === undefined) throw new Error("Missing API path parameter: " + name)
     return encodeURIComponent(value)
   })
+  const query = new URLSearchParams()
+  for (const [name, value] of Object.entries(queryParams ?? {})) if (value !== undefined) query.set(name, String(value))
+  const suffix = query.size ? "?" + query.toString() : ""
   const revision = sessionRevision()
-  const response = await fetch(API_BASE + relativePath, { ...init, headers, credentials: "same-origin", cache: "no-store" })
+  const response = await fetch(API_BASE + relativePath + suffix, { ...init, headers, credentials: "same-origin", cache: "no-store" })
   if (response.status === 401 && revision === sessionRevision()) onUnauthorized?.()
   if (response.status === 204) return undefined as T
 

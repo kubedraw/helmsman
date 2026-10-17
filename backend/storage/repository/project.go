@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -50,12 +51,17 @@ func scan(row scanner) (*Project, error) {
 	return &p, nil
 }
 func (r *projectRepository) Create(p *Project) error {
+	tx, err := actorTransaction(context.Background(), r.db, p.UserID)
+	if err != nil {
+		return err
+	}
+	defer cleanup.Rollback(tx)
 	now := time.Now().UTC()
 	var topology any
 	if len(p.Topology) > 0 {
 		topology = p.Topology
 	}
-	err := r.db.QueryRow("INSERT INTO projects(id,name,description,user_id,topology,status,created_at,updated_at,team_id) SELECT $1,$2,$3,$4,$5,$6,$7,$7,$8 WHERE ($8::uuid IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=$4 AND role IN ('editor','admin'))) OR EXISTS(SELECT 1 FROM team_members WHERE team_id=$8 AND user_id=$4 AND role IN ('owner','admin','editor')) RETURNING created_at,updated_at,revision", p.ID, p.Name, p.Description, p.UserID, topology, p.Status, now, p.TeamID).Scan(&p.CreatedAt, &p.UpdatedAt, &p.Revision)
+	err = tx.QueryRow("INSERT INTO projects(id,name,description,user_id,topology,status,created_at,updated_at,team_id) SELECT $1,$2,$3,$4,$5,$6,$7,$7,$8 WHERE ($8::uuid IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=$4 AND role IN ('editor','admin'))) OR EXISTS(SELECT 1 FROM team_members WHERE team_id=$8 AND user_id=$4 AND role IN ('owner','admin','editor')) RETURNING created_at,updated_at,revision", p.ID, p.Name, p.Description, p.UserID, topology, p.Status, now, p.TeamID).Scan(&p.CreatedAt, &p.UpdatedAt, &p.Revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrForbidden
 	}
@@ -64,9 +70,12 @@ func (r *projectRepository) Create(p *Project) error {
 	}
 	p.AccessRole = "owner"
 	if p.TeamID != nil {
-		err = r.db.QueryRow("SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2", p.TeamID, p.UserID).Scan(&p.AccessRole)
+		err = tx.QueryRow("SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2", p.TeamID, p.UserID).Scan(&p.AccessRole)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 func (r *projectRepository) GetByID(id, user string) (*Project, error) {
 	return scan(r.db.QueryRow("SELECT "+fields+" FROM projects p WHERE p.id=$1 AND "+permissions.Predicate("p", "$2", false), id, user))
@@ -89,15 +98,16 @@ func (r *projectRepository) List(user string) ([]Project, error) {
 }
 func (r *projectRepository) Update(p *Project) error { return r.UpdateAs(p, p.UserID) }
 func (r *projectRepository) UpdateAs(p *Project, actor string) error {
-	var topology any
-	if len(p.Topology) > 0 {
-		topology = p.Topology
+	ctx := context.Background()
+	tx, err := actorTransaction(ctx, r.db, actor)
+	if err != nil {
+		return err
 	}
-	err := r.db.QueryRow("UPDATE projects p SET name=$3,description=$4,topology=$5,status=$6,updated_at=now() WHERE p.id=$1 AND "+permissions.Predicate("p", "$2", true)+" AND p.revision=$7 RETURNING revision,updated_at", p.ID, actor, p.Name, p.Description, topology, p.Status, p.Revision).Scan(&p.Revision, &p.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrConflict
+	defer cleanup.Rollback(tx)
+	if err = updateProjectTx(ctx, tx, p, actor); err != nil {
+		return err
 	}
-	return err
+	return tx.Commit()
 }
 func (r *projectRepository) Delete(id, user string) error { return r.DeleteAs(id, user) }
 func (r *projectRepository) DeleteAs(id, actor string) error {
