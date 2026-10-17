@@ -84,12 +84,7 @@ func TestOIDCCallbackVerificationAndReplay(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	issuer = server.URL
-	t.Setenv("OIDC_ISSUER", issuer)
-	t.Setenv("OIDC_CLIENT_ID", "helmsman-test")
-	t.Setenv("OIDC_CALLBACK_URL", "http://localhost:3000/api/v1/auth/oidc/callback")
-	t.Setenv("OIDC_FRONTEND_URL", "http://localhost:3000")
-	t.Setenv("OIDC_ALLOW_LOOPBACK_HTTP", "true")
-	h, e := New(context.Background(), db, &config.Config{Env: "development", JWTSecret: strings.Repeat("s", 40), JWTIssuer: "helmsman-auth", JWTAudience: "helmsman", JWTExpiry: time.Hour})
+	h, e := New(context.Background(), db, &config.Config{Env: "development", JWTSecret: strings.Repeat("s", 40), JWTIssuer: "helmsman-auth", JWTAudience: "helmsman", JWTExpiry: time.Hour, OIDCIssuer: issuer, OIDCClientID: "helmsman-test", OIDCCallbackURL: "http://localhost:3000/api/v1/auth/oidc/callback", OIDCFrontendURL: "http://localhost:3000", OIDCAllowLoopbackHTTP: true})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -163,12 +158,7 @@ func TestIdentityMappingDoesNotLinkLocalEmail(t *testing.T) {
 }
 
 func TestCallbackMustShareFrontendOrigin(t *testing.T) {
-	t.Setenv("OIDC_ISSUER", "http://localhost:8088/realms/helmsman")
-	t.Setenv("OIDC_CLIENT_ID", "helmsman")
-	t.Setenv("OIDC_CALLBACK_URL", "http://127.0.0.1:8000/api/v1/auth/oidc/callback")
-	t.Setenv("OIDC_FRONTEND_URL", "http://localhost:3000")
-	t.Setenv("OIDC_ALLOW_LOOPBACK_HTTP", "true")
-	if _, e := New(context.Background(), nil, &config.Config{Env: "development"}); e == nil {
+	if _, e := New(context.Background(), nil, &config.Config{Env: "development", OIDCIssuer: "http://localhost:8088/realms/helmsman", OIDCClientID: "helmsman", OIDCCallbackURL: "http://127.0.0.1:8000/api/v1/auth/oidc/callback", OIDCFrontendURL: "http://localhost:3000", OIDCAllowLoopbackHTTP: true}); e == nil {
 		t.Fatal("cross-origin callback would lose its state cookie")
 	}
 }

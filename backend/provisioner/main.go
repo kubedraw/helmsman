@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log/slog"
+	"go.uber.org/zap"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,26 +21,28 @@ import (
 )
 
 func main() {
+	logger.New("production")
+	defer func() { _ = zap.L().Sync() }()
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("Invalid configuration", "error", err)
+		zap.L().Error("Invalid configuration", zap.Error(err))
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
 
 	log.Info("Starting provisioner service",
-		slog.String("app", cfg.AppName),
-		slog.String("version", cfg.AppVersion),
-		slog.String("env", cfg.Env),
+		zap.String("app", cfg.AppName),
+		zap.String("version", cfg.AppVersion),
+		zap.String("env", cfg.Env),
 	)
 
 	if err := cfg.ValidateDatabase(); err != nil {
-		log.Error("Database configuration", "error", err)
+		log.Error("Database configuration", zap.Error(err))
 		os.Exit(1)
 	}
 	db, err := sql.Open("postgres", cfg.DatabaseDSN())
 	if err != nil {
-		log.Error("Open database", "error", err)
+		log.Error("Open database", zap.Error(err))
 		os.Exit(1)
 	}
 	defer db.Close()
@@ -48,7 +50,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err = migrations.Apply(ctx, db); err != nil {
-		log.Error("Migrate database", "error", err)
+		log.Error("Migrate database", zap.Error(err))
 		os.Exit(1)
 	}
 	store := &jobs.Store{DB: db}
@@ -59,7 +61,7 @@ func main() {
 	httpHandler := middleware.Stack(cfg, log, mux)
 
 	addr := cfg.Address(8083)
-	log.Info("Server starting", "address", addr)
+	log.Info("Server starting", zap.String("address", addr))
 
 	lifecycle := httpx.NewLifecycle(db)
 	lifecycle.Check = func(context.Context) error {
@@ -72,7 +74,7 @@ func main() {
 	}
 	server := httpx.NewServer(addr, lifecycle.Handler(httpHandler))
 	if err := httpx.Serve(ctx, server, lifecycle); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Error("Server failed", "error", err)
+		log.Error("Server failed", zap.Error(err))
 	}
 	stop()
 	<-workerDone

@@ -4,8 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
+	"go.uber.org/zap"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -104,7 +103,7 @@ func TestRouterErrorsAndRequestIDs(t *testing.T) {
 	router := httpx.NewRouter()
 	router.HandleFunc("GET /api/v1/catalog", httpx.HealthHandler("test"))
 	cfg := &config.Config{HTTPMaxBodyBytes: 1024, HTTPRatePerMinute: 120, HTTPRateBurst: 30}
-	endpoint := middleware.Stack(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), router)
+	endpoint := middleware.Stack(cfg, zap.NewNop(), router)
 	for _, tc := range []struct {
 		method, path string
 		status       int

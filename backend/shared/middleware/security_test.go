@@ -2,8 +2,7 @@ package middleware
 
 import (
 	"fmt"
-	"io"
-	"log/slog"
+	"go.uber.org/zap"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -174,7 +173,7 @@ func TestBodyLimitsAndStrictJSON(t *testing.T) {
 
 func TestAuthSpecificLimitAndRequestID(t *testing.T) {
 	cfg := &config.Config{HTTPMaxBodyBytes: 1024, HTTPRatePerMinute: 120, HTTPRateBurst: 30}
-	endpoint := Stack(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	endpoint := Stack(cfg, zap.NewNop(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Request-ID") == "" || r.Header.Get("X-Request-ID") != w.Header().Get("X-Request-ID") {
 			t.Error("request ID not forwarded")
 		}
@@ -200,7 +199,7 @@ func TestAuthSpecificLimitAndRequestID(t *testing.T) {
 
 func TestLoginBurstDoesNotBlockCredentialManagement(t *testing.T) {
 	cfg := &config.Config{HTTPMaxBodyBytes: 1024, HTTPRatePerMinute: 120, HTTPRateBurst: 30}
-	endpoint := Stack(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	endpoint := Stack(cfg, zap.NewNop(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	send := func(method, path string) int {
 		r := httptest.NewRequest(method, path, nil)
 		r.RemoteAddr = "192.0.2.2:3000"

@@ -8,9 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/kubedraw/helmsman/backend/shared/envconfig"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -53,8 +53,8 @@ func RequiredScope(method, path string) string {
 	case path == "/api/v1/generate":
 		return "generation:write"
 	case path == "/api/v1/execution/capabilities":
- return "jobs:read"
- case path == "/api/v1/apply":
+		return "jobs:read"
+	case path == "/api/v1/apply":
 		return "execution:run"
 	case path == "/api/v1/catalog":
 		return "catalog:read"
@@ -85,10 +85,13 @@ func ResolveAPI(ctx context.Context, raw, secret, issuer, audience string) (*Cla
 	if len(raw) != 83 {
 		return nil, errors.New("invalid API credential")
 	}
-	endpoint := os.Getenv("AUTH_INTERNAL_URL")
-	if endpoint == "" {
-		endpoint = "http://helmsman-auth:8081"
+	var settings struct {
+		URL string `env:"AUTH_INTERNAL_URL" env-default:"http://helmsman-auth:8081"`
 	}
+	if e := envconfig.Read(&settings); e != nil {
+		return nil, ErrResolverUnavailable
+	}
+	endpoint := settings.URL
 	proof, e := ServiceProof(raw, secret)
 	if e != nil {
 		return nil, e

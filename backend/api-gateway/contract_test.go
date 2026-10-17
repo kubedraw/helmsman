@@ -2,8 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"io"
-	"log/slog"
+	"go.uber.org/zap"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -83,7 +82,7 @@ func TestProxyPreservesVersionQueryJWTAndCorrelationID(t *testing.T) {
 	}))
 	defer upstream.Close()
 	cfg := gatewayConfig()
-	endpoint := middleware.Stack(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), newRouter(cfg, proxyMap(newProxy(upstream.URL))))
+	endpoint := middleware.Stack(cfg, zap.NewNop(), newRouter(cfg, proxyMap(newProxy(upstream.URL))))
 	token, _ := auth.IssueToken(testSecret, "auth", "helmsman", uuid.NewString(), "u@example.com", "viewer", time.Hour)
 	id := uuid.NewString()
 	request := httptest.NewRequest("GET", "/api/v1/catalog?format=json", nil)

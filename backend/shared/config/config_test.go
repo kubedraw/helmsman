@@ -6,12 +6,23 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func clearConfig(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"JWT_SECRET", "JWT_SECRET_FILE", "DB_PASSWORD", "DB_PASSWORD_FILE", "PORT", "DB_PORT", "REDIS_PORT", "HTTP_RATE_PER_MINUTE", "HTTP_RATE_BURST", "HTTP_MAX_BODY_BYTES", "JWT_EXPIRY", "JWT_ISSUER", "JWT_AUDIENCE", "ENV", "DB_SSL_MODE", "DB_SSL_ROOT_CERT", "EXECUTION_ENABLED", "EXECUTION_INVENTORY_FILE", "ALLOW_LEGACY_APPLY"} {
-		t.Setenv(name, "")
+	for _, name := range []string{"JWT_SECRET", "JWT_SECRET_FILE", "DB_PASSWORD", "DB_PASSWORD_FILE", "PORT", "DB_PORT", "REDIS_PORT", "HTTP_RATE_PER_MINUTE", "HTTP_RATE_BURST", "HTTP_MAX_BODY_BYTES", "JWT_EXPIRY", "JWT_ISSUER", "JWT_AUDIENCE", "ENV", "DB_SSL_MODE", "DB_SSL_ROOT_CERT", "EXECUTION_ENABLED", "EXECUTION_INVENTORY_FILE", "ALLOW_LEGACY_APPLY", "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_CLIENT_SECRET_FILE", "OIDC_CALLBACK_URL", "OIDC_FRONTEND_URL", "OIDC_ALLOW_LOOPBACK_HTTP"} {
+		before, exists := os.LookupEnv(name)
+		t.Cleanup(func() {
+			if exists {
+				_ = os.Setenv(name, before)
+			} else {
+				_ = os.Unsetenv(name)
+			}
+		})
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -107,5 +118,48 @@ func TestProductionDatabaseRequiresVerifiedTLS(t *testing.T) {
 	u, _ := url.Parse(cfg.DatabaseDSN())
 	if u.Query().Get("sslrootcert") != "/run/secrets/db-ca.crt" || u.Query().Get("connect_timeout") != "5" {
 		t.Fatal("TLS or timeout missing")
+	}
+}
+
+func TestTypedEnvironmentPortOverrideAndOIDCSecrets(t *testing.T) {
+	clearConfig(t)
+	t.Setenv("JWT_SECRET", strings.Repeat("a", 48))
+	cfg, err := Load()
+	if err != nil || cfg.Address(8081) != ":8081" {
+		t.Fatal("service fallback changed", err)
+	}
+	t.Setenv("PORT", "8099")
+	t.Setenv("JWT_EXPIRY", "2h")
+	t.Setenv("EXECUTION_ENABLED", "true")
+	t.Setenv("EXECUTION_INVENTORY_FILE", "/run/secrets/inventory.json")
+	t.Setenv("OIDC_ISSUER", "https://sso.example/realms/helmsman")
+	t.Setenv("OIDC_CLIENT_ID", "helmsman")
+	t.Setenv("OIDC_ALLOW_LOOPBACK_HTTP", "false")
+	path := filepath.Join(t.TempDir(), "oidc-client-secret")
+	if err := os.WriteFile(path, []byte("oidc-private-client-secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OIDC_CLIENT_SECRET_FILE", path)
+	cfg, err = Load()
+	if err != nil || cfg.Address(8081) != ":8099" || cfg.JWTExpiry != 2*time.Hour || !cfg.ExecutionEnabled || cfg.OIDCIssuer != "https://sso.example/realms/helmsman" || cfg.OIDCClientSecret != "oidc-private-client-secret" || cfg.OIDCAllowLoopbackHTTP {
+		t.Fatal("typed configuration or OIDC secret not loaded", err)
+	}
+	t.Setenv("OIDC_CLIENT_SECRET", "other-private-client-secret")
+	if _, err := Load(); err == nil || strings.Contains(err.Error(), "private-client-secret") {
+		t.Fatal("secret conflict accepted or leaked")
+	}
+}
+
+func TestInvalidTypedEnvironmentDoesNotExposeValues(t *testing.T) {
+	for _, key := range []string{"PORT", "JWT_EXPIRY", "EXECUTION_ENABLED", "OIDC_ALLOW_LOOPBACK_HTTP"} {
+		t.Run(key, func(t *testing.T) {
+			clearConfig(t)
+			t.Setenv("JWT_SECRET", strings.Repeat("a", 48))
+			t.Setenv(key, "private-invalid-value")
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), key) || strings.Contains(err.Error(), "private-invalid-value") {
+				t.Fatal("invalid typed setting accepted or leaked")
+			}
+		})
 	}
 }

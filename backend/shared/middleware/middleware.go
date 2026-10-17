@@ -2,7 +2,7 @@ package middleware
 
 import (
 	"context"
-	"log/slog"
+	"go.uber.org/zap"
 	"net/http"
 	"time"
 
@@ -10,7 +10,7 @@ import (
 )
 
 // LoggerMiddleware логирует каждый HTTP-запрос
-func LoggerMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
+func LoggerMiddleware(logger *zap.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -20,19 +20,19 @@ func LoggerMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 			}
 
 			logger.Info("HTTP request",
-				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
-				slog.String("remote_addr", r.RemoteAddr),
-				slog.String("request_id", requestID.(string)),
+				zap.String("method", r.Method),
+				zap.String("path", r.URL.Path),
+				zap.String("remote_addr", r.RemoteAddr),
+				zap.String("request_id", requestID.(string)),
 			)
 
 			next.ServeHTTP(w, r)
 
 			logger.Info("HTTP response",
-				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
-				slog.Duration("duration", time.Since(start)),
-				slog.String("request_id", requestID.(string)),
+				zap.String("method", r.Method),
+				zap.String("path", r.URL.Path),
+				zap.Duration("duration", time.Since(start)),
+				zap.String("request_id", requestID.(string)),
 			)
 		})
 	}

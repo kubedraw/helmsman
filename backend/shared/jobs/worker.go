@@ -3,7 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
-	"log/slog"
+	"go.uber.org/zap"
 	"sync"
 	"time"
 )
@@ -19,11 +19,11 @@ func (s *Store) Run(ctx context.Context, mode string, process Processor) {
 			return
 		}
 		if err := s.Recover(ctx); err != nil {
-			slog.Error("Recover jobs", "error", err)
+			zap.L().Error("Recover jobs", zap.Error(err))
 		}
 		c, err := s.Claim(ctx, mode)
 		if err != nil {
-			slog.Error("Claim job", "error", err)
+			zap.L().Error("Claim job", zap.Error(err))
 		}
 		if c != nil {
 			s.runClaim(ctx, c, process)
@@ -104,6 +104,6 @@ func (s *Store) runClaim(parent context.Context, c *Claimed, process Processor) 
 	end, endCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer endCancel()
 	if e := s.Finish(end, c, status, code, message); e != nil {
-		slog.Error("Finish job", "job_id", c.Job.ID, "error", e)
+		zap.L().Error("Finish job", zap.String("job_id", c.Job.ID), zap.Error(e))
 	}
 }

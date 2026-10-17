@@ -41,6 +41,8 @@ jobs:
           cd backend/shared
           go generate ./api
           git diff --exit-code -- api/types.gen.go
+      - name: Check Go conventions
+        run: cd backend/shared && go run ./cmd/check-conventions ../..
       - name: Build all services
         run: bash scripts/check-backend.sh build
       - name: Run tests

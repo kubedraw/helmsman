@@ -14,9 +14,9 @@ import (
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
 	_ "github.com/lib/pq"
+	"go.uber.org/zap"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -24,9 +24,11 @@ import (
 )
 
 func main() {
+	logger.New("production")
+	defer func() { _ = zap.L().Sync() }()
 	cfg, e := config.Load()
 	if e != nil {
-		slog.Error("Invalid configuration", "error", e)
+		zap.L().Error("Invalid configuration", zap.Error(e))
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
@@ -45,7 +47,7 @@ func main() {
 	if cfg.ExecutionEnabled {
 		inventory, e := remote.LoadInventory(cfg.ExecutionInventoryFile, cfg.Env)
 		if e != nil {
-			log.Error("Invalid execution inventory", "error", e)
+			log.Error("Invalid execution inventory", zap.Error(e))
 			os.Exit(1)
 		}
 		for _, host := range inventory.Hosts {
@@ -67,7 +69,7 @@ func main() {
 		httpx.ConfigureDatabase(db)
 		database = db
 		if e = migrations.Apply(ctx, db); e != nil {
-			log.Error("Migrate database", "error", e)
+			log.Error("Migrate database", zap.Error(e))
 			os.Exit(1)
 		}
 		store := &jobs.Store{DB: db}
@@ -89,9 +91,9 @@ func main() {
 	}
 	server := httpx.NewServer(cfg.Address(8084), lifecycle.Handler(middleware.Stack(cfg, log, handler.NewExecutorHandler(callback).Routes(cfg))))
 
-	log.Info("Executor starting", "execution_enabled", cfg.ExecutionEnabled)
+	log.Info("Executor starting", zap.Bool("execution_enabled", cfg.ExecutionEnabled))
 	if e = httpx.Serve(ctx, server, lifecycle); e != nil && !errors.Is(e, http.ErrServerClosed) {
-		log.Error("Server failed", "error", e)
+		log.Error("Server failed", zap.Error(e))
 	}
 	stop()
 	<-done

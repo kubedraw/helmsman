@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"go.uber.org/zap"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -118,33 +118,33 @@ func newRouter(cfg *config.Config, proxies map[string]http.Handler) http.Handler
 }
 
 func main() {
+	logger.New("production")
+	defer func() { _ = zap.L().Sync() }()
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("Invalid configuration", "error", err)
+		zap.L().Error("Invalid configuration", zap.Error(err))
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	proxies := map[string]http.Handler{
-		"auth":        newProxy(upstream("AUTH_URL", "http://helmsman-auth:8081")),
-		"storage":     newProxy(upstream("STORAGE_URL", "http://helmsman-storage:8080")),
-		"topology":    newProxy(upstream("TOPOLOGY_URL", "http://helmsman-topology:8082")),
-		"provisioner": newProxy(upstream("PROVISIONER_URL", "http://helmsman-provisioner:8083")),
-		"executor":    newProxy(upstream("EXECUTOR_URL", "http://helmsman-executor:8084")),
-		"catalog":     newProxy(upstream("CATALOG_URL", "http://helmsman-catalog:8085")),
+	upstreams, err := config.LoadGateway()
+	if err != nil {
+		log.Error("Invalid gateway configuration", zap.Error(err))
+		os.Exit(1)
+	}
+	proxies := make(map[string]http.Handler)
+	for name, endpoint := range upstreams.Endpoints() {
+		proxies[name] = newProxy(endpoint)
 	}
 	addr := cfg.Address(8000)
 	lifecycle := httpx.NewLifecycle(nil)
 	lifecycle.Check = func(ctx context.Context) error {
 		results := make(chan error, 6)
 		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		for _, entry := range []struct{ key, fallback string }{
-			{"AUTH_URL", "http://helmsman-auth:8081"}, {"STORAGE_URL", "http://helmsman-storage:8080"}, {"TOPOLOGY_URL", "http://helmsman-topology:8082"},
-			{"PROVISIONER_URL", "http://helmsman-provisioner:8083"}, {"EXECUTOR_URL", "http://helmsman-executor:8084"}, {"CATALOG_URL", "http://helmsman-catalog:8085"},
-		} {
-			go func(key, fallback string) {
-				req, e := http.NewRequestWithContext(ctx, "GET", upstream(key, fallback)+"/ready", nil)
+		for _, endpoint := range upstreams.Endpoints() {
+			go func(endpoint string) {
+				req, e := http.NewRequestWithContext(ctx, "GET", endpoint+"/ready", nil)
 				if e == nil {
 					var response *http.Response
 					response, e = client.Do(req)
@@ -156,7 +156,7 @@ func main() {
 					}
 				}
 				results <- e
-			}(entry.key, entry.fallback)
+			}(endpoint)
 		}
 		for range 6 {
 			select {
@@ -170,16 +170,9 @@ func main() {
 		}
 		return nil
 	}
-	log.Info("Gateway starting", "address", addr)
+	log.Info("Gateway starting", zap.String("address", addr))
 	if err := httpx.Serve(ctx, httpx.NewServer(addr, lifecycle.Handler(middleware.Stack(cfg, log, newRouter(cfg, proxies)))), lifecycle); err != nil {
-		log.Error("Gateway failed", "error", err)
+		log.Error("Gateway failed", zap.Error(err))
 		os.Exit(1)
 	}
-}
-
-func upstream(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return fallback
 }
