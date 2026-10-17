@@ -1,0 +1,73 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    commit-message: {prefix: "Обновить зависимости", include: scope}
+    groups:
+      patch-and-minor:
+        patterns: ["*"]
+        update-types: [patch, minor]
+
+  - package-ecosystem: gomod
+    directories:
+      - /backend/api-gateway
+      - /backend/auth
+      - /backend/catalog
+      - /backend/executor
+      - /backend/provisioner
+      - /backend/shared
+      - /backend/storage
+      - /backend/topology
+      - /cli
+    schedule: {interval: weekly}
+    commit-message: {prefix: "Обновить зависимости", include: scope}
+    groups:
+      patch-and-minor:
+        patterns: ["*"]
+        update-types: [patch, minor]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: {interval: weekly}
+    commit-message: {prefix: "Обновить зависимости", include: scope}
+    groups:
+      patch-and-minor:
+        patterns: ["*"]
+        update-types: [patch, minor]
+
+  - package-ecosystem: docker
+    directories:
+      - /backend/api-gateway
+      - /backend/auth
+      - /backend/catalog
+      - /backend/executor
+      - /backend/provisioner
+      - /backend/shared
+      - /backend/storage
+      - /backend/topology
+      - /frontend
+    schedule: {interval: weekly}
+    commit-message: {prefix: "Обновить зависимости", include: scope}
+    groups:
+      patch-and-minor:
+        patterns: ["*"]
+        update-types: [patch, minor]
+
+  - package-ecosystem: docker-compose
+    directory: /deployments/docker-compose
+    schedule: {interval: weekly}
+    commit-message: {prefix: "Обновить зависимости", include: scope}
+    groups:
+      patch-and-minor:
+        patterns: ["*"]
+        update-types: [patch, minor]
+
+  - package-ecosystem: terraform
+    directory: /deployments/terraform/proxmox
+    schedule: {interval: weekly}
+    commit-message: {prefix: "Обновить зависимости", include: scope}
+    groups:
+      patch-and-minor:
+        patterns: ["*"]
+        update-types: [patch, minor]
