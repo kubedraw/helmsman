@@ -148,7 +148,7 @@ jobs:
         working-directory: deployments/terraform/proxmox
     steps:
       - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with: {terraform_version: "1.16.5"}
       - run: terraform init -backend=false -lockfile=readonly
       - run: terraform fmt -check -recursive
