@@ -70,7 +70,7 @@ export async function verifyGeneratedBundle(bundle: GenerateResponse, graph: Bac
 }
 
 // USTAR preserves the server's file content and modes. Fixed timestamps make exports reproducible.
-export function bundleTar(artifacts: Artifact[]): Uint8Array {
+export function bundleTar(artifacts: Artifact[]): Uint8Array<ArrayBuffer> {
   checkFiles(artifacts)
   const chunks: Uint8Array[] = []
   const field = (header: Uint8Array, offset: number, length: number, value: string) => {
