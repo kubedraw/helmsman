@@ -61,6 +61,10 @@ export function validateWorkflows(workflows, files) {
       }
     }
   }
+  const recovery = ci.jobs.deployments.steps.filter((step) => step.run === "node scripts/database-recovery.mjs");
+  if (recovery.length !== 1 || recovery[0].if || recovery[0]["continue-on-error"] || ci.jobs.deployments.if) {
+    throw new Error("CI: восстановление PostgreSQL должно проверяться без пропусков");
+  }
   if (docker.jobs.build.permissions?.packages !== "write" || !docker.jobs.scan) throw new Error("CI: нужна публикация и проверка образа");
 }
 export function checkWorkflows() {

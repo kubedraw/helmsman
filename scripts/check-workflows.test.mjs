@@ -17,6 +17,18 @@ test("нельзя публиковать образы из PR", () => {
   changed.ci.jobs.publish.if = "always()";
   assert.throws(() => validateWorkflows(changed, files), /push в main/);
 });
+test("восстановление PostgreSQL нельзя отключить или заменить другим шагом", () => {
+ for (const change of ["delete", "skip", "replace"]) {
+  const changed = structuredClone(workflows);
+  const steps = changed.ci.jobs.deployments.steps;
+  const step = steps.find((item) => item.run === "node scripts/database-recovery.mjs");
+  if (change === "delete") steps.splice(steps.indexOf(step), 1);
+  if (change === "skip") step.if = "false";
+  if (change === "replace") step.run = "echo skipped";
+  assert.throws(() => validateWorkflows(changed, files), /восстановление PostgreSQL/);
+ }
+});
+
 test("новый Dockerfile должен проверяться и публиковаться", () => {
   assert.throws(() => validateWorkflows(workflows, [...files, "tools/Dockerfile"]), /Docker-образов/);
 });

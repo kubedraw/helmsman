@@ -82,6 +82,8 @@ jobs:
         with: {version: 11.20.0}
       - name: Install YAML parser from locked frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
+      - name: Verify isolated PostgreSQL backup and restore
+        run: node scripts/database-recovery.mjs
       - name: Test Helm installer checksum verification
         run: node --test scripts/helm-install.test.mjs
       - name: Install verified Helm
