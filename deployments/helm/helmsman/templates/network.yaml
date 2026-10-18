@@ -85,3 +85,21 @@ spec:
         {{- end }}
       ports: [{port: {{ .Values.execution.sshPort }}, protocol: TCP}]
 {{- end }}
+
+{{- if .Values.tracing.endpoint }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "hm.name" . }}-tracing
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name | quote }}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range .Values.tracing.cidrs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{port: {{ .Values.tracing.port }}, protocol: TCP}]
+{{- end }}

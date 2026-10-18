@@ -21,6 +21,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 )
 
 func newProxy(target string) http.Handler {
@@ -29,7 +30,7 @@ func newProxy(target string) http.Handler {
 		panic(err)
 	}
 	proxy := httputil.NewSingleHostReverseProxy(u)
-	proxy.Transport = &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 15 * time.Second, IdleConnTimeout: 90 * time.Second, MaxResponseHeaderBytes: 65536}
+	proxy.Transport = telemetry.Transport{Base: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 15 * time.Second, IdleConnTimeout: 90 * time.Second, MaxResponseHeaderBytes: 65536}}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		var limit *http.MaxBytesError
 		if errors.As(err, &limit) {
@@ -145,6 +146,13 @@ func main() {
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
+	traces, err := telemetry.New(context.Background(), cfg.Telemetry, cfg.Env, "helmsman-api-gateway", cfg.AppVersion)
+	if err != nil {
+		log.Error("Invalid tracing configuration", zap.Error(err))
+		os.Exit(1)
+	}
+	defer traces.Shutdown()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	upstreams, err := config.LoadGateway()
@@ -158,6 +166,7 @@ func main() {
 	}
 	addr := cfg.Address(8000)
 	lifecycle := httpx.NewLifecycle(nil)
+	lifecycle.Tracing = traces
 	lifecycle.Check = func(ctx context.Context) error {
 		results := make(chan error, 6)
 		client := &http.Client{Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

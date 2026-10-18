@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/kubedraw/helmsman/backend/shared/cleanup"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 	"net/http"
 	"runtime"
 	"sort"
@@ -18,6 +19,7 @@ import (
 type routeKey struct{}
 
 func observeRoute(r *http.Request, pattern string) {
+	telemetry.RecordRoute(r.Context(), pattern)
 	if target, ok := r.Context().Value(routeKey{}).(*string); ok && pattern != "" {
 		*target = pattern
 	}

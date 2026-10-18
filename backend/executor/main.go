@@ -14,6 +14,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 	_ "github.com/lib/pq"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/ssh"
@@ -33,6 +34,13 @@ func main() {
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
+	traces, err := telemetry.New(context.Background(), cfg.Telemetry, cfg.Env, "helmsman-executor", cfg.AppVersion)
+	if err != nil {
+		log.Error("Invalid tracing configuration", zap.Error(err))
+		os.Exit(1)
+	}
+	defer traces.Shutdown()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	done := make(chan struct{})
@@ -80,6 +88,7 @@ func main() {
 		close(done)
 	}
 	lifecycle := httpx.NewLifecycle(database)
+	lifecycle.Tracing = traces
 	if cfg.ExecutionEnabled {
 		lifecycle.Check = func(context.Context) error {
 			select {

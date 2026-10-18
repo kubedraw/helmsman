@@ -12,6 +12,7 @@ import (
 
 	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/envconfig"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 )
 
 const SessionResolverAudience = "helmsman-session-resolver"
@@ -44,6 +45,7 @@ func VerifySession(ctx context.Context, raw, secret string) error {
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+proof)
+	telemetry.Inject(request)
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {

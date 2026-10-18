@@ -18,6 +18,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
 	"github.com/kubedraw/helmsman/backend/shared/teams"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -32,6 +33,13 @@ func main() {
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
+	traces, err := telemetry.New(context.Background(), cfg.Telemetry, cfg.Env, "helmsman-auth", cfg.AppVersion)
+	if err != nil {
+		log.Error("Invalid tracing configuration", zap.Error(err))
+		os.Exit(1)
+	}
+	defer traces.Shutdown()
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -84,6 +92,7 @@ func main() {
 	log.Info("Server starting", zap.String("address", addr))
 
 	lifecycle := httpx.NewLifecycle(db)
+	lifecycle.Tracing = traces
 	if err := httpx.Serve(ctx, httpx.NewServer(addr, lifecycle.Handler(httpHandler)), lifecycle); err != nil {
 		log.Error("Server failed", zap.Error(err))
 		os.Exit(1)

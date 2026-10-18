@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 )
 
 // LoggerMiddleware логирует каждый HTTP-запрос
@@ -19,7 +20,8 @@ func LoggerMiddleware(logger *zap.Logger) func(http.Handler) http.Handler {
 				requestID = uuid.New().String()
 			}
 
-			logger.Info("HTTP request",
+			requestLog := logger.With(telemetry.Fields(r.Context())...)
+			requestLog.Info("HTTP request",
 				zap.String("method", r.Method),
 				zap.String("path", r.URL.Path),
 				zap.String("remote_addr", r.RemoteAddr),
@@ -28,7 +30,7 @@ func LoggerMiddleware(logger *zap.Logger) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(w, r)
 
-			logger.Info("HTTP response",
+			requestLog.Info("HTTP response",
 				zap.String("method", r.Method),
 				zap.String("path", r.URL.Path),
 				zap.Duration("duration", time.Since(start)),

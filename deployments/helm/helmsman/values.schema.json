@@ -367,6 +367,44 @@
         "requests",
         "limits"
       ]
+    },
+    "tracing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "^$|^https://[^@?# ]+$"
+        },
+        "sampleRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "exportTimeout": {
+          "type": "string",
+          "pattern": "^([1-9]|[12][0-9]|30)s$"
+        },
+        "cidrs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "endpoint",
+        "sampleRatio",
+        "exportTimeout",
+        "cidrs",
+        "port"
+      ]
     }
   },
   "required": [

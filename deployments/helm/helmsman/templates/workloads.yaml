@@ -1,3 +1,6 @@
+{{- if and .Values.tracing.endpoint (not .Values.tracing.cidrs) }}
+{{- fail "tracing requires explicit collector cidrs" }}
+{{- end }}
 {{- if and .Values.execution.enabled (or (not .Values.execution.inventorySecret) (not .Values.execution.hostCidrs)) }}
 {{- fail "execution requires inventorySecret and hostCidrs" }}
 {{- end }}
