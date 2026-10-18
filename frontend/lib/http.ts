@@ -22,6 +22,19 @@ export class ApiError extends Error {
   }
 }
 
+export function responseError(response: Response, body: unknown): ApiError {
+  const requestId = response.headers.get("X-Request-ID")
+  const envelope = body as components["schemas"]["ErrorResponse"] | undefined
+  if (envelope && typeof envelope.error === "object" && envelope.error !== null &&
+    typeof envelope.error.message === "string" && typeof envelope.error.code === "string") {
+    const details = Array.isArray(envelope.error.details)
+      ? envelope.error.details.filter((value) => typeof value?.field === "string" && typeof value?.message === "string")
+      : []
+    return new ApiError(envelope.error.message, response.status, envelope.error.code, envelope.request_id || requestId, details)
+  }
+  return new ApiError("Request failed (HTTP " + response.status + ")", response.status, "http_error", requestId)
+}
+
 interface JSONRequestOptions extends RequestInit {
   onUnauthorized?: () => void
   pathParams?: Record<string, string>
@@ -50,20 +63,11 @@ export async function requestJSON<T>(path: ApiPath, options: JSONRequestOptions 
   const text = await response.text()
   let body: unknown
   try { body = JSON.parse(text) } catch { /* handled below */ }
-  const requestId = response.headers.get("X-Request-ID")
   if (!response.ok) {
-    const envelope = body as components["schemas"]["ErrorResponse"] | undefined
-    if (envelope && typeof envelope.error === "object" && envelope.error !== null &&
-        typeof envelope.error.message === "string" && typeof envelope.error.code === "string") {
-      const details = Array.isArray(envelope.error.details)
-        ? envelope.error.details.filter((value) => typeof value?.field === "string" && typeof value?.message === "string")
-        : []
-      throw new ApiError(envelope.error.message, response.status, envelope.error.code, envelope.request_id || requestId, details)
-    }
-    throw new ApiError("Request failed (HTTP " + response.status + ")", response.status, "http_error", requestId)
+    throw responseError(response, body)
   }
   if (body === undefined) {
-    throw new ApiError("The server returned invalid JSON", response.status, "invalid_response", requestId)
+    throw new ApiError("The server returned invalid JSON", response.status, "invalid_response", response.headers.get("X-Request-ID"))
   }
   return body as T
 }

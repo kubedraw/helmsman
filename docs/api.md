@@ -20,6 +20,9 @@
 | POST | /projects/{id}/revisions/{revision}/restore | Запись в проект | 200, текущий Project с монотонной revision |
 | POST | /validate | Любая роль | 200, valid и errors |
 | POST | /analyze | Любая роль | valid/errors/warnings, HA, зависимости и стадии; при ошибках без плана |
+| GET/POST | /projects/{id}/bundles | Доступ/запись в проект | Список/сохранение архива по revision |
+| GET/DELETE | /project-bundles/{id} | Доступ/запись в проект | Метаданные/удаление архива |
+| GET | /project-bundles/{id}/download | Доступ к проекту | Сохранённый TAR по ID |
 | POST | /generate | editor/admin | 200, canonical artifacts/steps, ревизия, SHA-256 и совместимые поля |
 | POST | /apply | editor/admin | 200, status/stdout/stderr |
 | GET | /catalog | Любая роль | 200, revision/components/compatibility_rules и прежние списки версий |
@@ -131,3 +134,10 @@ OpenAPI 1.4.0 расширяет GenerateResponse: bundle_version, topology_hash
 [Устройство пакета, экспорт TAR и параметры узлов](generation.md).
 
 Браузерные сессии: POST/GET/DELETE /api/v1/auth/session, HttpOnly cookie и X-Helmsman-CSRF. Явный bearer-вход и API-токены CLI сохраняются отдельно. Контракт OpenAPI 1.6.0 и [управление сессиями](sessions.md) описывают параметры.
+
+
+## Сохранённые пакеты по ревизии
+
+OpenAPI 1.9.0 описывает ProjectBundle и CreateProjectBundleRequest. POST /projects/{id}/bundles принимает только {"revision": 7}, использует сохранённый граф и возвращает 201 после фиксации точных байтов архива. Manifest содержит project.id/revision; скачивание по /project-bundles/{id}/download не перегенерирует пакет. В UI доступны создание, проверенное скачивание и удаление с подтверждением.
+
+[Привязка, права, квоты, заголовки скачивания и миграция](project-bundles.md).

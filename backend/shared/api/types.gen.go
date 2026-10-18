@@ -223,6 +223,12 @@ type BrowserSession struct {
 	User      SessionUser `json:"user"`
 }
 
+// BundleProjectRef defines model for BundleProjectRef.
+type BundleProjectRef struct {
+	ID       string `json:"id"`
+	Revision int64  `json:"revision"`
+}
+
 // CNI defines model for CNI.
 type CNI struct {
 	Description string   `json:"description"`
@@ -295,6 +301,11 @@ type CreateJobRequest struct {
 	Mode           string `json:"mode"`
 	ProjectID      string `json:"project_id"`
 	TimeoutSeconds *int   `json:"timeout_seconds,omitempty"`
+}
+
+// CreateProjectBundleRequest defines model for CreateProjectBundleRequest.
+type CreateProjectBundleRequest struct {
+	Revision int64 `json:"revision"`
 }
 
 // CreateProjectRequest defines model for CreateProjectRequest.
@@ -534,6 +545,22 @@ type Project struct {
 	Topology    StoredTopology `json:"topology"`
 	UpdatedAt   time.Time      `json:"updated_at"`
 	UserID      string         `json:"user_id"`
+}
+
+// ProjectBundle defines model for ProjectBundle.
+type ProjectBundle struct {
+	BundleVersion   string    `json:"bundle_version"`
+	CatalogRevision string    `json:"catalog_revision"`
+	CreatedAt       time.Time `json:"created_at"`
+	CreatedBy       string    `json:"created_by"`
+	FileCount       int       `json:"file_count"`
+	ID              string    `json:"id"`
+	ProjectID       string    `json:"project_id"`
+	ProjectName     string    `json:"project_name"`
+	Revision        int64     `json:"revision"`
+	Sha256          string    `json:"sha256"`
+	Size            int64     `json:"size"`
+	TopologyHash    string    `json:"topology_hash"`
 }
 
 // ProjectRevision defines model for ProjectRevision.
@@ -789,6 +816,9 @@ type CreateProjectJSONRequestBody = CreateProjectRequest
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = UpdateProjectRequest
+
+// CreateProjectBundleJSONRequestBody defines body for CreateProjectBundle for application/json ContentType.
+type CreateProjectBundleJSONRequestBody = CreateProjectBundleRequest
 
 // RestoreProjectRevisionJSONRequestBody defines body for RestoreProjectRevision for application/json ContentType.
 type RestoreProjectRevisionJSONRequestBody = RestoreProjectRevisionRequest

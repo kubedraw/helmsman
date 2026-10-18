@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/kubedraw/helmsman/backend/provisioner/handler"
+	"github.com/kubedraw/helmsman/backend/shared/bundles"
 	"github.com/kubedraw/helmsman/backend/shared/config"
 	"github.com/kubedraw/helmsman/backend/shared/httpx"
 	"github.com/kubedraw/helmsman/backend/shared/jobs"
@@ -92,7 +93,13 @@ func newRouter(cfg *config.Config, stores ...*jobs.Store) http.Handler {
 
 	if len(stores) > 0 {
 		h := &handler.JobHandler{Store: stores[0], ExecutionEnabled: cfg.ExecutionEnabled}
+		b := &handler.BundleHandler{Store: &bundles.Store{DB: stores[0].DB}}
 		protect := middleware.AuthMiddleware(cfg.JWTSecret, cfg.JWTIssuer, cfg.JWTAudience, cfg.BrowserOrigin)
+		mux.Handle("GET /api/v1/projects/{id}/bundles", protect(http.HandlerFunc(b.List)))
+		mux.Handle("POST /api/v1/projects/{id}/bundles", protect(http.HandlerFunc(b.Create)))
+		mux.Handle("GET /api/v1/project-bundles/{id}", protect(http.HandlerFunc(b.Get)))
+		mux.Handle("GET /api/v1/project-bundles/{id}/download", protect(http.HandlerFunc(b.Download)))
+		mux.Handle("DELETE /api/v1/project-bundles/{id}", protect(http.HandlerFunc(b.Delete)))
 		mux.Handle("GET /api/v1/execution/capabilities", protect(http.HandlerFunc(h.Capabilities)))
 		mux.Handle("POST /api/v1/jobs", protect(http.HandlerFunc(h.Create)))
 		mux.Handle("GET /api/v1/jobs", protect(http.HandlerFunc(h.List)))
