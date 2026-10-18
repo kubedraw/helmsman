@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { ProjectBundles } from "@/components/project-bundles"
 import { FolderOpen, FilePlus2, Save, Trash2, RefreshCw, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -64,6 +65,7 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
           <Button variant="outline" size="sm" onClick={() => { setLibraryOpen(true); void workspace.loadList() }} disabled={busy}><FolderOpen />Projects</Button>
           <Button variant="outline" size="sm" disabled={!state.project || busy}
             onClick={() => { setHistoryOpen(true); void workspace.loadHistory() }}>History</Button>
+          <ProjectBundles key={state.project?.id ?? "draft"} project={state.project} canWrite={canWrite} dirty={dirty} locked={busy} />
           <Button size="sm" onClick={() => { void workspace.save() }} disabled={!canWrite || busy || state.saveConflict}>
             {state.operation === "save" ? <Loader2 className="animate-spin" /> : <Save />}
             {state.project ? "Save project" : "Create project"}

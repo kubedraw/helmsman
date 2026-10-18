@@ -16,6 +16,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/api"
 	"github.com/kubedraw/helmsman/backend/shared/catalog"
 	analysis "github.com/kubedraw/helmsman/backend/shared/topology"
@@ -179,6 +180,19 @@ func socket(runtime string) string {
 
 // Generate is pure: secrets, bootstrap tokens and certificates are created only at execution time.
 func Generate(input api.Topology, result api.AnalyzeResponse) (api.GenerateResponse, []api.FieldError, error) {
+	return generate(input, result, nil)
+}
+
+// GenerateProject uses the same files and includes saved-project provenance in the manifest.
+func GenerateProject(input api.Topology, result api.AnalyzeResponse, source api.BundleProjectRef) (api.GenerateResponse, []api.FieldError, error) {
+	id, err := uuid.Parse(source.ID)
+	if err != nil || source.Revision < 1 {
+		return api.GenerateResponse{}, nil, fmt.Errorf("invalid project source")
+	}
+	source.ID = id.String()
+	return generate(input, result, &source)
+}
+func generate(input api.Topology, result api.AnalyzeResponse, source *api.BundleProjectRef) (api.GenerateResponse, []api.FieldError, error) {
 	if !result.Valid {
 		return api.GenerateResponse{}, result.Errors, nil
 	}
@@ -253,6 +267,9 @@ func Generate(input api.Topology, result api.AnalyzeResponse) (api.GenerateRespo
 		entries = append(entries, map[string]string{"path": a.Path, "mode": string(a.Mode), "sha256": a.Sha256, "node_id": a.NodeID})
 	}
 	manifest["files"] = entries
+	if source != nil {
+		manifest["project"] = source
+	}
 	data, _ := json.MarshalIndent(manifest, "", "  ")
 	b.add("manifest.json", "config", "", "0644", string(data)+"\n")
 	for _, a := range b.response.Artifacts {

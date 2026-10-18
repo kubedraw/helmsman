@@ -174,6 +174,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** List the stored packages of an accessible project */
+        get: operations["listProjectBundles"];
+        put?: never;
+        /**
+         * Generate and store a package from an immutable project revision
+         * @description Uses the saved graph only. Requires current project write access and generation:write in addition to projects:write for API tokens. Does not run commands.
+         */
+        post: operations["createProjectBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/project-bundles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read stored package metadata using current project access */
+        get: operations["getProjectBundle"];
+        put?: never;
+        post?: never;
+        /** Delete a package using current project write access */
+        delete: operations["deleteProjectBundle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/project-bundles/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Download the stored archive without regenerating it */
+        get: operations["downloadProjectBundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/validate": {
         parameters: {
             query?: never;
@@ -735,6 +797,36 @@ export interface components {
         RestoreProjectRevisionRequest: {
             /** Format: int64 */
             expected_revision: number;
+        };
+        BundleProjectRef: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            revision: number;
+        };
+        CreateProjectBundleRequest: {
+            /** Format: int64 */
+            revision: number;
+        };
+        ProjectBundle: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            project_id: string;
+            /** Format: int64 */
+            revision: number;
+            project_name: string;
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            topology_hash: string;
+            catalog_revision: string;
+            bundle_version: string;
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+            file_count: number;
         };
         CreateProjectRequest: {
             /** Format: uuid */
@@ -1472,6 +1564,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listProjectBundles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 50 archives, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBundle"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createProjectBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProjectBundleRequest"];
+            };
+        };
+        responses: {
+            /** @description The exact archive bytes are committed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBundle"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getProjectBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Immutable package metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBundle"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteProjectBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Package deleted; project and revision history stay unchanged. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadProjectBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exact stored TAR bytes, with X-Artifact-SHA256 and Content-Length. */
+            200: {
+                headers: {
+                    "X-Artifact-SHA256"?: string;
+                    "X-Project-ID"?: string;
+                    "X-Project-Revision"?: number;
+                    "Content-Length"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-tar": string;
                 };
             };
             default: components["responses"]["Error"];

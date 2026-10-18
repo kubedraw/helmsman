@@ -48,6 +48,11 @@ func RequiredScope(method, path string) string {
 		}
 	}
 	switch {
+	case strings.HasPrefix(path, "/api/v1/project-bundles/"):
+		if !write && strings.HasSuffix(path, "/download") {
+			return "artifacts:read"
+		}
+		return "projects:" + suffix
 	case strings.HasPrefix(path, "/api/v1/artifacts/"):
 		return "artifacts:read"
 	case path == "/api/v1/validate" || path == "/api/v1/analyze":

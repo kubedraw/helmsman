@@ -121,3 +121,16 @@ func TestProjectHistoryUsesProjectReadAndWriteScopes(t *testing.T) {
 		t.Fatal("restore does not require write scope")
 	}
 }
+
+func TestSavedBundleDownloadAndMutationScopes(t *testing.T) {
+	for _, tc := range []struct{ method, path, scope string }{
+		{"POST", "/api/v1/projects/id/bundles", "projects:write"},
+		{"GET", "/api/v1/project-bundles/id", "projects:read"},
+		{"GET", "/api/v1/project-bundles/id/download", "artifacts:read"},
+		{"DELETE", "/api/v1/project-bundles/id", "projects:write"},
+	} {
+		if RequiredScope(tc.method, tc.path) != tc.scope {
+			t.Fatal("wrong saved package scope", tc)
+		}
+	}
+}

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.8.0
+  version: 1.9.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
     missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
@@ -277,6 +277,77 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Project"}
+        default: {$ref: "#/components/responses/Error"}
+  /api/v1/projects/{id}/bundles:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listProjectBundles
+      summary: List the stored packages of an accessible project
+      x-roles: [viewer, editor, admin]
+      responses:
+        "200":
+          description: At most 50 archives, newest first.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/ProjectBundle"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      operationId: createProjectBundle
+      summary: Generate and store a package from an immutable project revision
+      description: Uses the saved graph only. Requires current project write access and generation:write in addition to projects:write for API tokens. Does not run commands.
+      x-roles: [viewer, editor, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateProjectBundleRequest"}
+      responses:
+        "201":
+          description: The exact archive bytes are committed.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectBundle"}
+        default: {$ref: "#/components/responses/Error"}
+  /api/v1/project-bundles/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getProjectBundle
+      summary: Read stored package metadata using current project access
+      x-roles: [viewer, editor, admin]
+      responses:
+        "200":
+          description: Immutable package metadata.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectBundle"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      operationId: deleteProjectBundle
+      summary: Delete a package using current project write access
+      x-roles: [viewer, editor, admin]
+      responses:
+        "204": {description: Package deleted; project and revision history stay unchanged.}
+        default: {$ref: "#/components/responses/Error"}
+  /api/v1/project-bundles/{id}/download:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: downloadProjectBundle
+      summary: Download the stored archive without regenerating it
+      x-roles: [viewer, editor, admin]
+      responses:
+        "200":
+          description: Exact stored TAR bytes, with X-Artifact-SHA256 and Content-Length.
+          headers:
+            X-Artifact-SHA256: {schema: {type: string, pattern: "^[a-f0-9]{64}$"}}
+            X-Project-ID: {schema: {type: string, format: uuid}}
+            X-Project-Revision: {schema: {type: integer, format: int64, minimum: 1}}
+            Content-Length: {schema: {type: integer, format: int64, minimum: 1, maximum: 50331648}}
+          content:
+            application/x-tar:
+              schema: {type: string, format: binary}
         default: {$ref: "#/components/responses/Error"}
   /api/v1/validate:
     post:
@@ -1236,6 +1307,36 @@ components:
       required: [expected_revision]
       properties:
         expected_revision: {type: integer, format: int64, minimum: 1}
+    BundleProjectRef:
+      type: object
+      additionalProperties: false
+      required: [id, revision]
+      properties:
+        id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
+        revision: {type: integer, format: int64, minimum: 1}
+    CreateProjectBundleRequest:
+      type: object
+      additionalProperties: false
+      required: [revision]
+      properties:
+        revision: {type: integer, format: int64, minimum: 1}
+    ProjectBundle:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, revision, project_name, created_by, created_at, topology_hash, catalog_revision, bundle_version, sha256, size, file_count]
+      properties:
+        id: {type: string, format: uuid, x-go-type: string, x-go-name: ID}
+        project_id: {type: string, format: uuid, x-go-type: string, x-go-name: ProjectID}
+        revision: {type: integer, format: int64, minimum: 1}
+        project_name: {type: string}
+        created_by: {type: string, format: uuid, x-go-type: string}
+        created_at: {type: string, format: date-time}
+        topology_hash: {type: string, pattern: "^[a-f0-9]{64}$"}
+        catalog_revision: {type: string}
+        bundle_version: {type: string}
+        sha256: {type: string, pattern: "^[a-f0-9]{64}$"}
+        size: {type: integer, format: int64, minimum: 1, maximum: 50331648}
+        file_count: {type: integer, minimum: 1, maximum: 10000}
     CreateProjectRequest:
       type: object
       additionalProperties: false
