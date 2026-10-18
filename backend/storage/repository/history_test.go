@@ -84,7 +84,11 @@ func TestHistorySnapshotsPaginationRollbackAndDeletion(t *testing.T) {
 	if err != nil || len(older.Items) != 1 || older.Items[0].Revision != 1 || older.NextBefore != nil {
 		t.Fatal("cursor changed under a new save", older, err)
 	}
-	if err = repo.Delete(p.ID, user); err != nil {
+	current, err := repo.GetByID(p.ID, user)
+	if err != nil || current == nil {
+		t.Fatal(current, err)
+	}
+	if err = repo.Delete(p.ID, user, current.Revision); err != nil {
 		t.Fatal(err)
 	}
 	var count int

@@ -91,7 +91,7 @@ test("non-JSON failures have a safe fallback and DELETE 204 returns no body", as
   t.mock.method(global, "fetch", async () => new Response("<html>proxy details</html>", { status: 502 }))
   await assert.rejects(api.fetchCatalog(), (error) => error.code === "http_error" && !error.message.includes("html"))
   t.mock.method(global, "fetch", async () => new Response(null, { status: 204 }))
-  assert.equal(await api.deleteProject("project-id"), undefined)
+  assert.equal(await api.deleteProject("project-id", 4), undefined)
 })
 
 test("React Flow conversion produces API node/edge DTOs and string properties", () => {
@@ -153,4 +153,18 @@ test("history uses typed paths, cursor pagination and the current revision for r
   assert.equal(calls[3].init.method,"POST")
   assert.equal(calls[3].init.headers.get("X-Helmsman-CSRF"),"c".repeat(43))
   assert.ok(calls.every(value=>value.init.signal===controller.signal))
+})
+
+test("project deletion sends the confirmed revision with CSRF and cancellation", async t => {
+ browser(t); setIdentity()
+ const controller = new AbortController()
+ t.mock.method(global, "fetch", async (url, init) => {
+  assert.equal(url, "/api/v1/projects/project%2Fid?expected_revision=4")
+  assert.equal(init.method, "DELETE")
+  assert.equal(init.body, undefined)
+  assert.equal(init.signal, controller.signal)
+  assert.equal(init.headers.get("X-Helmsman-CSRF"), "c".repeat(43))
+  return new Response(null, {status:204})
+ })
+ await api.deleteProject("project/id", 4, {signal:controller.signal})
 })

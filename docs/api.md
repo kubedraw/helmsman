@@ -14,7 +14,7 @@
 | POST | /projects | editor/admin | 201, собственный проект |
 | GET | /projects/{id} | Любая роль | 200, собственный проект |
 | PUT | /projects/{id} | editor/admin | 200, обновлённый собственный проект |
-| DELETE | /projects/{id} | editor/admin | 204, без тела |
+| DELETE | /projects/{id}?expected_revision=N | editor/admin | 204; 400 без ревизии, 409 при конфликте |
 | GET | /projects/{id}/revisions | Доступ к проекту | 200, items и необязательный next_before |
 | GET | /projects/{id}/revisions/{revision} | Доступ к проекту | 200, сохранённые метаданные и topology |
 | POST | /projects/{id}/revisions/{revision}/restore | Запись в проект | 200, текущий Project с монотонной revision |

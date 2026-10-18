@@ -45,3 +45,34 @@ func TestProjectUpdateRequiresLoadedRevision(t *testing.T) {
 		t.Fatalf("fresh update rejected: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestProjectDeleteRequiresConfirmedRevision(t *testing.T) {
+	owner, id := uuid.NewString(), uuid.NewString()
+	repo := &fakeProjects{project: &repository.Project{ID: id, UserID: owner, Name: "server", Revision: 4}}
+	endpoint := NewProjectHandler(repo).Routes(projectConfig())
+	base := "/api/v1/projects/" + id
+	for _, query := range []string{"", "?expected_revision=", "?expected_revision=0", "?expected_revision=-1", "?expected_revision=null", "?expected_revision=4.0", "?expected_revision=9223372036854775808", "?expected_revision=4&expected_revision=4"} {
+		w := request(t, endpoint, "DELETE", base+query, "", owner, "editor")
+		if w.Code != 400 || repo.deletes != 0 {
+			t.Fatalf("invalid precondition %q: %d", query, w.Code)
+		}
+	}
+	w := request(t, endpoint, "DELETE", base+"?expected_revision=3", "", owner, "editor")
+	if w.Code != 409 || repo.deletes != 0 {
+		t.Fatalf("stale delete: %d", w.Code)
+	}
+	var failure api.ErrorResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &failure); err != nil || failure.Error.Code != api.Conflict || failure.RequestID == "" {
+		t.Fatal("invalid conflict response", err)
+	}
+	repo.deleteErr = repository.ErrConflict
+	w = request(t, endpoint, "DELETE", base+"?expected_revision=4", "", owner, "editor")
+	if w.Code != 409 || repo.deletes != 1 || repo.deletedRevision != 4 {
+		t.Fatalf("racing delete: %d", w.Code)
+	}
+	repo.deleteErr = nil
+	w = request(t, endpoint, "DELETE", base+"?expected_revision=4", "", owner, "editor")
+	if w.Code != 204 || w.Body.Len() != 0 || repo.deletes != 2 {
+		t.Fatalf("fresh delete: %d", w.Code)
+	}
+}

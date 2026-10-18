@@ -3,6 +3,7 @@ package handler
 import (
 	"go.uber.org/zap"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -162,16 +163,30 @@ func (h *ProjectHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, 403, "insufficient project permissions")
 		return
 	}
+	values := r.URL.Query()["expected_revision"]
+	if len(values) != 1 {
+		httpx.WriteError(w, 400, "expected_revision must be a positive integer")
+		return
+	}
+	revision, err := strconv.ParseInt(values[0], 10, 64)
+	if err != nil || revision < 1 {
+		httpx.WriteError(w, 400, "expected_revision must be a positive integer")
+		return
+	}
+	if revision != project.Revision {
+		httpx.WriteError(w, 409, "project changed; open the server version before deleting")
+		return
+	}
 	user, _ := middleware.GetUserID(r.Context())
 	var deleteErr error
 	if repo, ok := h.repo.(repository.AccessRepository); ok {
-		deleteErr = repo.DeleteAs(project.ID, user)
+		deleteErr = repo.DeleteAs(project.ID, user, revision)
 	} else {
-		deleteErr = h.repo.Delete(project.ID, user)
+		deleteErr = h.repo.Delete(project.ID, user, revision)
 	}
 	if err := deleteErr; err != nil {
 		if err == repository.ErrConflict {
-			httpx.WriteError(w, 409, "project has an active job or permissions were revoked")
+			httpx.WriteError(w, 409, "project changed, has an active job or permissions were revoked")
 		} else {
 			httpx.WriteAppError(w, errors.NewInternal(err))
 		}

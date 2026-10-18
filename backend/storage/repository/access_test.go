@@ -61,6 +61,12 @@ func TestProjectTeamRolesStaleRevisionsAndPersonalIsolation(t *testing.T) {
 	if own, err := repo.GetByID(p.ID, editor); err != nil || own != nil {
 		t.Fatal("removed creator retained project", own, err)
 	}
+	if err = access.DeleteAs(p.ID, editor, editable.Revision); !errors.Is(err, ErrConflict) {
+		t.Fatal("revoked delete accepted", err)
+	}
+	if err = access.DeleteAs(p.ID, viewer, editable.Revision); !errors.Is(err, ErrConflict) {
+		t.Fatal("team viewer deleted project", err)
+	}
 	if err = access.UpdateAs(editable, editor); !errors.Is(err, ErrConflict) {
 		t.Fatal("revoked write accepted", err)
 	}

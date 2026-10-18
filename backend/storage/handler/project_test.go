@@ -19,6 +19,8 @@ type fakeProjects struct {
 	requestedOwner            string
 	creates, updates, deletes int
 	updateErr                 error
+	deleteErr                 error
+	deletedRevision           int64
 }
 
 func (f *fakeProjects) Create(p *repository.Project) error {
@@ -49,10 +51,11 @@ func (f *fakeProjects) Update(p *repository.Project) error {
 	f.project = p
 	return nil
 }
-func (f *fakeProjects) Delete(id, owner string) error {
+func (f *fakeProjects) Delete(id, owner string, revision int64) error {
+	f.deletedRevision = revision
 	f.deletes++
 	f.requestedOwner = owner
-	return nil
+	return f.deleteErr
 }
 
 const testSecret = "test-only-secret-012345678901234567890123456789"
@@ -88,7 +91,11 @@ func TestProjectOwnershipOnEveryOperation(t *testing.T) {
 				if foreign.Code != 404 || missing.Code != 404 || repo.requestedOwner != other || repo.updates != 0 || repo.deletes != 0 {
 					t.Fatalf("foreign status=%d missing=%d repo=%+v", foreign.Code, missing.Code, repo)
 				}
-				own := request(t, endpoint, method, "/api/v1/projects/"+id, `{"name":"changed","expected_revision":1}`, owner, role)
+				path := "/api/v1/projects/" + id
+				if method == "DELETE" {
+					path += "?expected_revision=1"
+				}
+				own := request(t, endpoint, method, path, `{"name":"changed","expected_revision":1}`, owner, role)
 				want := 200
 				if method == "DELETE" {
 					want = 204

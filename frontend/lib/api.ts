@@ -61,8 +61,8 @@ export function createProject(request: CreateProjectRequest, options?: ProjectOp
 export function updateProject(id: string, request: UpdateProjectRequest, options?: ProjectOptions) {
   return api<Project>("/api/v1/projects/{id}", { ...options, pathParams: { id }, method: "PUT", body: JSON.stringify(request) })
 }
-export function deleteProject(id: string, options?: ProjectOptions) {
-  return api<void>("/api/v1/projects/{id}", { ...options, pathParams: { id }, method: "DELETE" })
+export function deleteProject(id: string, expectedRevision: number, options?: ProjectOptions) {
+  return requestJSON<void>("/api/v1/projects/{id}", { ...options, pathParams: { id }, queryParams: { expected_revision: expectedRevision }, onUnauthorized: clearSession, method: "DELETE" })
 }
 export function analyzeTopology(topology: BackendTopology, options?: Pick<RequestInit, "signal">) {
   return api<AnalyzeResponse>("/api/v1/analyze", { ...options, method: "POST", body: JSON.stringify({ topology }) })
