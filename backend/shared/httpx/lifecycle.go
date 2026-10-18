@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 	"net/http"
 	"sync/atomic"
 	"time"
 )
 
 type Lifecycle struct {
+	Tracing  *telemetry.Tracing
 	DB       *sql.DB
 	Check    func(context.Context) error
 	draining atomic.Bool
@@ -20,6 +22,7 @@ type Lifecycle struct {
 func NewLifecycle(db *sql.DB) *Lifecycle { return &Lifecycle{DB: db, metrics: newMetrics()} }
 func (l *Lifecycle) Drain()              { l.draining.Store(true) }
 func (l *Lifecycle) Handler(next http.Handler) http.Handler {
+	next = l.Tracing.Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/metrics" && r.Method == "GET" {
 			l.metrics.serve(w, r, l.DB)

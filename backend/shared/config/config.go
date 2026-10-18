@@ -11,9 +11,11 @@ import (
 
 	"github.com/kubedraw/helmsman/backend/shared/auth"
 	"github.com/kubedraw/helmsman/backend/shared/envconfig"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 )
 
 type Config struct {
+	Telemetry              telemetry.Settings
 	BrowserOrigin          string        `env:"BROWSER_ORIGIN"`
 	AppName                string        `env:"APP_NAME" env-default:"helmsman"`
 	AppVersion             string        `env:"APP_VERSION" env-default:"1.0.0"`
@@ -114,6 +116,9 @@ func Load() (*Config, error) {
 	}
 	if cfg.JWTExpiry < time.Minute || cfg.JWTExpiry > 24*time.Hour {
 		return nil, fmt.Errorf("JWT_EXPIRY must be between 1m and 24h")
+	}
+	if err = cfg.Telemetry.Validate(cfg.Env); err != nil {
+		return nil, err
 	}
 	return cfg, nil
 }

@@ -361,6 +361,12 @@ spec:
               value: /run/helmsman/app/ca.crt
             - name: AUTH_INTERNAL_URL
               value: http://helmsman-helmsman-auth:8081
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_TRACES_SAMPLE_RATIO
+              value: "0.1"
+            - name: OTEL_EXPORT_TIMEOUT
+              value: "5s"
             - name: HTTP_MAX_BODY_BYTES
               value: "1.048576e+06"
             - name: HTTP_RATE_PER_MINUTE
@@ -491,6 +497,12 @@ spec:
               value: /run/helmsman/app/ca.crt
             - name: AUTH_INTERNAL_URL
               value: http://helmsman-helmsman-auth:8081
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_TRACES_SAMPLE_RATIO
+              value: "0.1"
+            - name: OTEL_EXPORT_TIMEOUT
+              value: "5s"
             - name: HTTP_MAX_BODY_BYTES
               value: "1.048576e+06"
             - name: HTTP_RATE_PER_MINUTE
@@ -611,6 +623,12 @@ spec:
               value: /run/helmsman/app/ca.crt
             - name: AUTH_INTERNAL_URL
               value: http://helmsman-helmsman-auth:8081
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_TRACES_SAMPLE_RATIO
+              value: "0.1"
+            - name: OTEL_EXPORT_TIMEOUT
+              value: "5s"
             - name: HTTP_MAX_BODY_BYTES
               value: "1.048576e+06"
             - name: HTTP_RATE_PER_MINUTE
@@ -729,6 +747,12 @@ spec:
               value: /run/helmsman/app/ca.crt
             - name: AUTH_INTERNAL_URL
               value: http://helmsman-helmsman-auth:8081
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_TRACES_SAMPLE_RATIO
+              value: "0.1"
+            - name: OTEL_EXPORT_TIMEOUT
+              value: "5s"
             - name: HTTP_MAX_BODY_BYTES
               value: "1.048576e+06"
             - name: HTTP_RATE_PER_MINUTE
@@ -927,6 +951,12 @@ spec:
               value: /run/helmsman/app/ca.crt
             - name: AUTH_INTERNAL_URL
               value: http://helmsman-helmsman-auth:8081
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_TRACES_SAMPLE_RATIO
+              value: "0.1"
+            - name: OTEL_EXPORT_TIMEOUT
+              value: "5s"
             - name: HTTP_MAX_BODY_BYTES
               value: "1.048576e+06"
             - name: HTTP_RATE_PER_MINUTE
@@ -1049,6 +1079,12 @@ spec:
               value: /run/helmsman/app/ca.crt
             - name: AUTH_INTERNAL_URL
               value: http://helmsman-helmsman-auth:8081
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_TRACES_SAMPLE_RATIO
+              value: "0.1"
+            - name: OTEL_EXPORT_TIMEOUT
+              value: "5s"
             - name: HTTP_MAX_BODY_BYTES
               value: "1.048576e+06"
             - name: HTTP_RATE_PER_MINUTE
@@ -1169,6 +1205,12 @@ spec:
               value: /run/helmsman/app/ca.crt
             - name: AUTH_INTERNAL_URL
               value: http://helmsman-helmsman-auth:8081
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_TRACES_SAMPLE_RATIO
+              value: "0.1"
+            - name: OTEL_EXPORT_TIMEOUT
+              value: "5s"
             - name: HTTP_MAX_BODY_BYTES
               value: "1.048576e+06"
             - name: HTTP_RATE_PER_MINUTE
@@ -1284,6 +1326,12 @@ spec:
               value: /run/helmsman/app/ca.crt
             - name: AUTH_INTERNAL_URL
               value: http://helmsman-helmsman-auth:8081
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: ""
+            - name: OTEL_TRACES_SAMPLE_RATIO
+              value: "0.1"
+            - name: OTEL_EXPORT_TIMEOUT
+              value: "5s"
             - name: HTTP_MAX_BODY_BYTES
               value: "1.048576e+06"
             - name: HTTP_RATE_PER_MINUTE

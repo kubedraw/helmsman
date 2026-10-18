@@ -36,6 +36,12 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
   value: /run/helmsman/app/{{ .Values.database.caKey }}
 - name: AUTH_INTERNAL_URL
   value: http://{{ include "hm.name" . }}-auth:8081
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ .Values.tracing.endpoint | quote }}
+- name: OTEL_TRACES_SAMPLE_RATIO
+  value: {{ .Values.tracing.sampleRatio | quote }}
+- name: OTEL_EXPORT_TIMEOUT
+  value: {{ .Values.tracing.exportTimeout | quote }}
 - name: HTTP_MAX_BODY_BYTES
   value: {{ .Values.http.maxBodyBytes | quote }}
 - name: HTTP_RATE_PER_MINUTE

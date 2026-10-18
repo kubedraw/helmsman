@@ -19,6 +19,7 @@ import (
 	"github.com/kubedraw/helmsman/backend/shared/logger"
 	"github.com/kubedraw/helmsman/backend/shared/middleware"
 	"github.com/kubedraw/helmsman/backend/shared/migrations"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 	_ "github.com/lib/pq"
 )
 
@@ -31,6 +32,12 @@ func main() {
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
+	traces, err := telemetry.New(context.Background(), cfg.Telemetry, cfg.Env, "helmsman-provisioner", cfg.AppVersion)
+	if err != nil {
+		log.Error("Invalid tracing configuration", zap.Error(err))
+		os.Exit(1)
+	}
+	defer traces.Shutdown()
 
 	log.Info("Starting provisioner service",
 		zap.String("app", cfg.AppName),
@@ -66,6 +73,7 @@ func main() {
 	log.Info("Server starting", zap.String("address", addr))
 
 	lifecycle := httpx.NewLifecycle(db)
+	lifecycle.Tracing = traces
 	lifecycle.Check = func(context.Context) error {
 		select {
 		case <-workerDone:

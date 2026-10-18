@@ -40,6 +40,12 @@ ingress:
   host: helmsman.example.internal
   tlsSecret: helmsman-ingress-tls
   controllerNamespace: ingress-nginx
+tracing:
+  endpoint: ""
+  sampleRatio: 0.1
+  exportTimeout: 5s
+  cidrs: []
+  port: 4318
 metrics:
   enabled: false
   namespace: monitoring

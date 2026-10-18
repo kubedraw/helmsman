@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"github.com/kubedraw/helmsman/backend/shared/envconfig"
+	"github.com/kubedraw/helmsman/backend/shared/telemetry"
 	"io"
 	"net/http"
 	"strings"
@@ -118,6 +119,7 @@ func ResolveAPI(ctx context.Context, raw, secret, issuer, audience string) (*Cla
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+proof)
+	telemetry.Inject(req)
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, e := client.Do(req)
 	if e != nil {
