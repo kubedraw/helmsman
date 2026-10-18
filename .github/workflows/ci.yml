@@ -50,6 +50,30 @@ jobs:
         run: pnpm test:e2e
 
 
+  stack-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with: {node-version: "24"}
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with: {version: 11.20.0}
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - name: Test isolated stack cleanup
+        run: node --test scripts/stack-smoke.test.mjs
+      - name: Install smoke browser
+        run: pnpm --dir frontend exec playwright install --with-deps chromium
+      - name: Check UI with real services and PostgreSQL
+        run: node scripts/stack-smoke.mjs
+      - name: Save isolated stack diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: stack-smoke-results
+          path: tmp/stack-smoke-reports
+          retention-days: 7
+
   containers:
     runs-on: ubuntu-latest
     strategy:
@@ -135,7 +159,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [go, frontend, containers, deployments, terraform, dependency-configuration]
+    needs: [go, frontend, stack-smoke, containers, deployments, terraform, dependency-configuration]
     permissions:
       contents: read
       packages: write

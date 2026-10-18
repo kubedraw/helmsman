@@ -7,7 +7,12 @@ const {services}=JSON.parse(r.stdout)
 const ports={auth:8081,storage:8080,topology:8082,provisioner:8083,executor:8084,catalog:8085,"api-gateway":8000}
 for(const [name,service] of Object.entries(services)){
  assert.equal(service.container_name,undefined)
- if(name==="postgres"){assert.equal(service.ports,undefined);continue}
+ if(name==="postgres"){
+  assert.equal(service.ports,undefined)
+  assert.ok(service.volumes.some(volume=>volume.type==="volume"&&volume.target==="/var/lib/postgresql"),"PostgreSQL 18 requires a versioned data directory under /var/lib/postgresql")
+  assert.ok(!service.volumes.some(volume=>volume.target==="/var/lib/postgresql/data"))
+  continue
+ }
  assert.equal(service.user,"65532:65532");assert.equal(service.read_only,true)
  assert.deepEqual(service.cap_drop,["ALL"]);assert.ok(service.security_opt.includes("no-new-privileges:true"))
  assert.ok(service.tmpfs.every(path=>path.startsWith("/")&&path.includes("size=")))

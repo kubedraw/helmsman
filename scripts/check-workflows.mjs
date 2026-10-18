@@ -35,7 +35,9 @@ export function validateWorkflows(workflows, files) {
   if (publish.if !== "github.event_name == 'push' && github.ref == 'refs/heads/main'") {
     throw new Error("CI: публикация разрешена только при push в main");
   }
-  same(publish.needs, ["go", "frontend", "containers", "deployments", "terraform", "dependency-configuration"], "проверок перед публикацией");
+  same(publish.needs, ["go", "frontend", "stack-smoke", "containers", "deployments", "terraform", "dependency-configuration"], "проверок перед публикацией");
+  const smoke = ci.jobs["stack-smoke"];
+  if (!smoke || smoke.if || !(smoke.steps ?? []).some(step => step.run === "node scripts/stack-smoke.mjs")) throw new Error("CI: требуется сквозная проверка настоящего стека");
   const dockerfiles = files.filter((name) => /^Dockerfile(?:[.].*)?$/.test(path.posix.basename(name)));
   same(publish.strategy.matrix.include.map((item) => item.dockerfile), dockerfiles, "Docker-образов");
   same(ci.jobs.containers.strategy.matrix.dockerfile, dockerfiles, "сборки контейнеров");
