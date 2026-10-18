@@ -32,7 +32,13 @@ export async function proxyAPI(request: Request, path: string[], options: ProxyO
  try {
   const response = await (options.fetcher ?? fetch)(target, { method: request.method, headers, body, redirect: "manual", signal, cache: "no-store" })
   const outgoing = new Headers()
-  for (const name of ["Content-Type", "Content-Disposition", "Cache-Control", "X-Request-ID", "X-Artifact-SHA256", "WWW-Authenticate", "Retry-After", "Allow", "Location", "X-Accel-Buffering"]) { const value = response.headers.get(name); if (value !== null) outgoing.set(name, value) }
+  for (const name of ["Content-Type", "Content-Disposition", "Cache-Control", "X-Request-ID", "X-Artifact-SHA256", "X-Project-ID", "X-Project-Revision", "X-Content-Type-Options", "WWW-Authenticate", "Retry-After", "Allow", "Location", "X-Accel-Buffering"]) { const value = response.headers.get(name); if (value !== null) outgoing.set(name, value) }
+  // fetch decodes compressed responses; their original wire length is no longer valid.
+  const encoding = response.headers.get("Content-Encoding")
+  if (!encoding || encoding === "identity") {
+   const length = response.headers.get("Content-Length")
+   if (length !== null) outgoing.set("Content-Length", length)
+  }
   for (const cookie of response.headers.getSetCookie()) outgoing.append("Set-Cookie", cookie)
   if (!outgoing.has("X-Request-ID")) outgoing.set("X-Request-ID", id)
   return new Response(response.body, { status: response.status, headers: outgoing })

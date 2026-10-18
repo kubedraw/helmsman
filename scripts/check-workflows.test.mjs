@@ -30,3 +30,19 @@ test("публикация требует прохождения frontend", () =
   changed.ci.jobs.publish.needs = changed.ci.jobs.publish.needs.filter((name) => name !== "frontend");
   assert.throws(() => validateWorkflows(changed, files), /перед публикацией/);
 });
+
+test("публикация требует сквозного теста настоящих сервисов", () => {
+  const changed = structuredClone(workflows);
+  changed.ci.jobs.publish.needs = changed.ci.jobs.publish.needs.filter(name => name !== "stack-smoke");
+  assert.throws(() => validateWorkflows(changed, files), /перед публикацией/);
+});
+test("сквозную проверку нельзя заменить условным пропуском или другим шагом", () => {
+  for (const change of [
+    job => {job.if = "false";},
+    job => {job.steps = job.steps.filter(step => step.run !== "node scripts/stack-smoke.mjs");},
+  ]) {
+    const changed = structuredClone(workflows);
+    change(changed.ci.jobs["stack-smoke"]);
+    assert.throws(() => validateWorkflows(changed, files), /настоящего стека/);
+  }
+});

@@ -1,5 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import {createHash} from "node:crypto"
+import {downloadProjectBundle} from "./project-bundles.ts"
 import { proxyAPI } from "./server-proxy.ts"
 test("API proxy uses runtime origin and preserves OIDC cookies, redirects and request ID",async()=>{
  const req=new Request("http://frontend.test/api/v1/auth/oidc/login",{headers:{Cookie:"helmsman_oidc=state",Authorization:"Bearer fixture"}})
@@ -67,4 +69,34 @@ test("cookie writes preserve the configured origin, CSRF token and all Set-Cooki
  assert.equal(response.headers.getSetCookie().length,2)
  assert.equal(response.headers.get("Cache-Control"),"no-store")
  assert.ok(response.headers.getSetCookie().some(value=>value.includes("HttpOnly")&&value.includes("Secure")))
+})
+
+test("the package client receives checksum, revision and exact archive bytes through the real proxy",async t=>{
+ const body=Uint8Array.of(0,255,42,9)
+ const project="28d7b9dc-e2a0-4f83-9cdb-16b34d75aabb"
+ const id="28d7b9dc-e2a0-4f83-9cdb-16b34d75aacc"
+ const sha=createHash("sha256").update(body).digest("hex")
+ const metadata={id,project_id:project,revision:7,created_by:project,project_name:"Cluster",created_at:"2026-10-18T00:00:00Z",
+  sha256:sha,topology_hash:sha,size:body.length,file_count:1,catalog_revision:"fixture",bundle_version:"1"}
+ t.mock.method(global,"fetch",async(url,init)=>proxyAPI(new Request("http://frontend.test"+url,init),["project-bundles",id,"download"],{
+  fetcher:async(_url,options)=>{
+   assert.equal(options.headers.get("X-Project-ID"),null,"clients must not inject provenance upstream")
+   return new Response(body,{headers:{"Content-Type":"application/x-tar","Content-Length":String(body.length),"X-Artifact-SHA256":sha,
+    "X-Project-ID":project,"X-Project-Revision":"7","X-Content-Type-Options":"nosniff"}})
+  },
+ }))
+ assert.deepEqual(new Uint8Array(await (await downloadProjectBundle(metadata)).arrayBuffer()),body)
+})
+
+test("the proxy keeps provenance and nosniff but does not forward a compressed wire length for decoded bytes",async()=>{
+ const response=await proxyAPI(new Request("http://frontend.test"),["project-bundles","id","download"],{
+  fetcher:async()=>new Response("decoded content",{headers:{"Content-Encoding":"gzip","Content-Length":"8",
+   "X-Project-ID":"saved-project","X-Project-Revision":"3","X-Content-Type-Options":"nosniff"}}),
+ })
+ assert.equal(response.headers.get("Content-Length"),null)
+ assert.equal(response.headers.get("Content-Encoding"),null)
+ assert.equal(response.headers.get("X-Project-ID"),"saved-project")
+ assert.equal(response.headers.get("X-Project-Revision"),"3")
+ assert.equal(response.headers.get("X-Content-Type-Options"),"nosniff")
+ assert.equal(await response.text(),"decoded content")
 })
