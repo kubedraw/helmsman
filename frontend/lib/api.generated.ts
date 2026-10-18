@@ -105,7 +105,10 @@ export interface paths {
         /** Update supplied fields of an owned project */
         put: operations["updateProject"];
         post?: never;
-        /** Delete an owned project */
+        /**
+         * Delete an owned project at a confirmed revision
+         * @description A missing or invalid expected_revision returns 400. A stale revision, active job or revoked write access returns 409 without deleting the project. Foreign projects return 404.
+         */
         delete: operations["deleteProject"];
         options?: never;
         head?: never;
@@ -1471,7 +1474,9 @@ export interface operations {
     };
     deleteProject: {
         parameters: {
-            query?: never;
+            query: {
+                expected_revision: number;
+            };
             header?: never;
             path: {
                 id: string;

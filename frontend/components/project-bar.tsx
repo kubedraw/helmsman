@@ -43,7 +43,7 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
       if (restored || workspace.getSnapshot().saveConflict) setHistoryOpen(false)
     }
     else if (pending.kind === "open") await openProject(pending.project)
-    else await workspace.deleteProject(pending.project.id)
+    else await workspace.deleteProject(pending.project.id, pending.project.revision)
     setPending(null)
   }
   const reloading = pending?.kind === "open" && state.saveConflict && pending.project.id === state.project?.id
@@ -70,7 +70,7 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
             {state.operation === "save" ? <Loader2 className="animate-spin" /> : <Save />}
             {state.project ? "Save project" : "Create project"}
           </Button>
-          <Button variant="destructive" size="icon-sm" aria-label="Delete current project" disabled={!canWrite || !state.project || busy}
+          <Button variant="destructive" size="icon-sm" aria-label="Delete current project" disabled={!canWrite || !state.project || busy || state.saveConflict}
             onClick={() => { if (state.project) setPending({ kind: "delete", project: state.project }) }}><Trash2 /></Button>
         </div>
         {!canWrite && <p className="mt-1 text-xs text-muted-foreground">Read-only access. An editor or administrator can create, save and delete projects.</p>}
@@ -102,7 +102,7 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
                   <p className="mt-1 text-[11px] text-muted-foreground">Updated {new Date(project.updated_at).toLocaleString()}</p>
                 </div>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => requestOpen(project)}>Open</Button>
-                <Button variant="destructive" size="icon-sm" aria-label={"Delete " + project.name} disabled={!canWrite || busy}
+                <Button variant="destructive" size="icon-sm" aria-label={"Delete " + project.name} disabled={!workspace.canDeleteProject(project) || busy || (state.saveConflict && project.id === state.project?.id)}
                   onClick={() => setPending({ kind: "delete", project })}><Trash2 /></Button>
               </li>
             ))}
@@ -147,7 +147,7 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
       <DialogBox open={pending !== null} onOpenChange={(open) => { if (!open) setPending(null) }} dismissible={!busy}
         title={pending?.kind === "delete" ? "Delete project?" : pending?.kind === "restore" ? "Restore saved revision?" : reloading ? "Open server version?" : "Discard unsaved changes?"}
         description={pending?.kind === "delete"
-          ? 'Delete "' + pending.project.name + '" and its saved graph? This cannot be undone.' + (pending.project.id === state.project?.id && dirty ? " Your unsaved changes will also be discarded." : "")
+          ? 'Delete "' + pending.project.name + '" at revision ' + pending.project.revision + ' and its saved graph, revision history and packages? This cannot be undone.' + (pending.project.id === state.project?.id && dirty ? " Your unsaved changes will also be discarded." : "")
           : pending?.kind === "restore" ? "Restore revision " + pending.revision + " as the current project? Current ownership and permissions stay in place." + (dirty ? " Your unsaved local changes will be discarded." : "")
           : reloading ? "Opening the server version will discard your local changes. Cancel and save a copy first if you want to keep them."
           : "Your current changes have not been saved. Save the project first if you want to keep them."}>

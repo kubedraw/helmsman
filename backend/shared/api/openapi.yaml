@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Helmsman API
-  version: 1.9.0
+  version: 1.10.0
   description: All application endpoints use /api/v1. Health is an operational probe. JSON field names
     use snake_case. Errors include a stable code and a request_id matching X-Request-ID. Foreign and
     missing projects both return 404. Editor positions, labels and viewport are optional for legacy graphs. Arrays are never null. Requests reject unknown fields. SSH
@@ -215,8 +215,11 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: deleteProject
-      summary: Delete an owned project
+      summary: Delete an owned project at a confirmed revision
+      description: A missing or invalid expected_revision returns 400. A stale revision, active job or revoked write access returns 409 without deleting the project. Foreign projects return 404.
       x-roles: [viewer, editor, admin]
+      parameters:
+        - {in: query, name: expected_revision, required: true, schema: {type: integer, format: int64, minimum: 1}}
       responses:
         "204":
           description: Deleted; empty response body

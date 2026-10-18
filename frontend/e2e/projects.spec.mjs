@@ -78,6 +78,9 @@ async function fixture(page, { role = "editor", projects = [], sharedRecords, sh
       return json(502, { error: { code: "upstream_unavailable", message: "Project service unavailable" }, request_id: requestId })
     }
     if (method === "DELETE") {
+      if (Number(new URL(request.url()).searchParams.get("expected_revision")) !== records.get(id)?.revision) {
+        return json(409, {error:{code:"conflict",message:"Project changed; open the server version before deleting"},request_id:requestId})
+      }
       records.delete(id); history.delete(id)
       return route.fulfill({ status: 204 })
     }
@@ -369,3 +372,35 @@ for(const status of [503,409]){
   expect(state.errors).toEqual([])
  })
 }
+
+test("a stale deletion preserves the winner and the local draft until the server version is opened",async({page,context})=>{
+ const first=await fixture(page)
+ await page.getByRole("textbox",{name:"Project name"}).fill("Shared deletion")
+ await bar(page).getByRole("button",{name:"Create project"}).click()
+ await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+ const originalId=[...first.records.keys()][0]
+ const other=await context.newPage()
+ const second=await fixture(other,{sharedRecords:first.records})
+ await other.getByRole("textbox",{name:"Project description"}).fill("My unsaved text")
+ await bar(other).getByRole("button",{name:"Delete current project"}).click()
+ const confirmation=other.getByRole("dialog",{name:"Delete project?"})
+ await expect(confirmation).toContainText("revision 1")
+ await page.getByRole("textbox",{name:"Project name"}).fill("Winner stays")
+ await bar(page).getByRole("button",{name:"Save project"}).click()
+ await expect(bar(page).getByRole("status")).toHaveText("Project saved.")
+ await confirmation.getByRole("button",{name:"Delete project",exact:true}).click()
+ await expect(bar(other).getByRole("alert")).toContainText(requestId)
+ await expect(other.getByRole("textbox",{name:"Project description"})).toHaveValue("My unsaved text")
+ await expect(bar(other).getByRole("button",{name:"Delete current project"})).toBeDisabled()
+ expect(first.records.get(originalId).name).toBe("Winner stays")
+ expect(first.records.get(originalId).revision).toBe(2)
+ await bar(other).getByRole("button",{name:"Open server version"}).click()
+ await other.getByRole("dialog",{name:"Open server version?"}).getByRole("button",{name:"Discard and continue"}).click()
+ await expect(other.getByRole("textbox",{name:"Project name"})).toHaveValue("Winner stays")
+ await bar(other).getByRole("button",{name:"Delete current project"}).click()
+ await expect(confirmation).toContainText("revision 2")
+ await confirmation.getByRole("button",{name:"Delete project",exact:true}).click()
+ await expect(bar(other).getByRole("status")).toHaveText("Project deleted.")
+ expect(first.records.size).toBe(0)
+ expect([...first.errors,...second.errors]).toEqual([])
+})

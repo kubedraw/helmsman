@@ -21,11 +21,11 @@ type ProjectRepository interface {
 	GetByID(string, string) (*Project, error)
 	List(string) ([]Project, error)
 	Update(*Project) error
-	Delete(string, string) error
+	Delete(string, string, int64) error
 }
 type AccessRepository interface {
 	UpdateAs(*Project, string) error
-	DeleteAs(string, string) error
+	DeleteAs(string, string, int64) error
 }
 type projectRepository struct{ db *sql.DB }
 
@@ -109,15 +109,41 @@ func (r *projectRepository) UpdateAs(p *Project, actor string) error {
 	}
 	return tx.Commit()
 }
-func (r *projectRepository) Delete(id, user string) error { return r.DeleteAs(id, user) }
-func (r *projectRepository) DeleteAs(id, actor string) error {
-	result, err := r.db.Exec("DELETE FROM projects p WHERE p.id=$1 AND "+permissions.Predicate("p", "$2", true)+" AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.project_id=p.id AND j.status IN ('queued','running'))", id, actor)
+func (r *projectRepository) Delete(id, user string, revision int64) error {
+	return r.DeleteAs(id, user, revision)
+}
+func (r *projectRepository) DeleteAs(id, actor string, revision int64) error {
+	if revision < 1 {
+		return ErrConflict
+	}
+	tx, err := r.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer cleanup.Rollback(tx)
+	// Serialize with saves and job creation. The following DELETE gets a fresh
+	// statement snapshot after a job creator releases the project row lock.
+	var current int64
+	err = tx.QueryRow("SELECT p.revision FROM projects p WHERE p.id=$1 AND "+permissions.Predicate("p", "$2", true)+" FOR UPDATE", id, actor).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	if current != revision {
+		return ErrConflict
+	}
+	result, err := tx.Exec("DELETE FROM projects p WHERE p.id=$1 AND p.revision=$3 AND "+permissions.Predicate("p", "$2", true)+" AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.project_id=p.id AND j.status IN ('queued','running'))", id, actor, revision)
 	if err != nil {
 		return err
 	}
 	n, err := result.RowsAffected()
-	if err == nil && n == 0 {
+	if err != nil {
+		return err
+	}
+	if n != 1 {
 		return ErrConflict
 	}
-	return err
+	return tx.Commit()
 }

@@ -553,3 +553,47 @@ test("malformed or foreign history cannot replace existing editor data",async()=
  }
 
 })
+
+test("a conflicting delete retains the active draft and requires conflict resolution", async () => {
+ const selection = storage(), calls = []
+ const workspace = new ProjectWorkspace(user,"editor",initial(),{storage:selection,api:fakeAPI({
+  delete: async (projectId, revision) => {
+   calls.push([projectId,revision])
+   throw new ApiError("Project changed",409,"conflict","delete-conflict")
+  },
+ })})
+ await workspace.openProject(id)
+ workspace.setName("Keep my draft")
+ const before=workspace.getSnapshot()
+ assert.equal(await workspace.deleteProject(id,1),false)
+ const after=workspace.getSnapshot()
+ assert.deepEqual(calls,[[id,1]])
+ assert.equal(after.project,before.project)
+ assert.equal(after.nodes,before.nodes)
+ assert.equal(after.name,"Keep my draft")
+ assert.equal(selection.getItem(key),id)
+ assert.equal(after.saveConflict,true)
+ assert.match(after.error,/delete-conflict/)
+})
+
+test("list deletion uses the confirmed revision and the target project role", async () => {
+ const other={...project(),id:"84206b81-3403-4b05-a2c4-a21766a74183",revision:6}
+ const team={...project(),team_id:"70fedbd4-1bbf-4f93-8771-958a3b0dd756",access_role:"viewer"}
+ const calls=[]
+ const workspace=new ProjectWorkspace(user,"editor",initial(),{storage:storage(),api:fakeAPI({
+  get:async()=>team,list:async()=>[team,other],
+  delete:async (...args)=>{calls.push(args.slice(0,2))},
+ })})
+ await workspace.openProject(id)
+ await workspace.loadList()
+ assert.equal(await workspace.deleteProject(id,1),false)
+ assert.equal(await workspace.deleteProject(other.id,5),true)
+ assert.deepEqual(calls,[[other.id,5]])
+ assert.equal(workspace.getSnapshot().project.id,id)
+ assert.equal(workspace.getSnapshot().projects.length,1)
+ for(const revision of [0,-1,NaN,Infinity]){
+  assert.equal(await workspace.deleteProject(id,revision),false)
+ }
+ assert.equal(await workspace.deleteProject("unknown",1),false)
+ assert.equal(calls.length,1)
+})

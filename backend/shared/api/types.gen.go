@@ -781,6 +781,11 @@ type CreateBrowserSessionParams struct {
 // CreateBrowserSessionParamsXHelmsmanCSRF defines parameters for CreateBrowserSession.
 type CreateBrowserSessionParamsXHelmsmanCSRF string
 
+// DeleteProjectParams defines parameters for DeleteProject.
+type DeleteProjectParams struct {
+	ExpectedRevision int64 `form:"expected_revision" json:"expected_revision"`
+}
+
 // ListProjectRevisionsParams defines parameters for ListProjectRevisions.
 type ListProjectRevisionsParams struct {
 	Before *int64 `form:"before,omitempty" json:"before,omitempty"`

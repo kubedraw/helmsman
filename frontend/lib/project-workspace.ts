@@ -297,10 +297,22 @@ export class ProjectWorkspace {
     })
   }
 
-  deleteProject = async (id: string) => {
-    if (!this.canWrite) { this.patch({ error: "Only editors and administrators can delete projects." }); return false }
+  canDeleteProject = (project: Project) => project.team_id
+    ? ["owner", "admin", "editor"].includes(project.access_role ?? "")
+    : this.globalCanWrite
+
+  deleteProject = async (id: string, expectedRevision?: number) => {
+    const selected = this.state.project?.id === id ? this.state.project : this.state.projects.find(project => project.id === id)
+    if (!selected) { this.patch({ error: "Refresh the project list before deleting." }); return false }
+    if (!this.canDeleteProject(selected)) { this.patch({ error: "Only project editors and administrators can delete projects." }); return false }
     return this.run("delete", async (signal, current) => {
-      await this.api.delete(id, { signal })
+      const revision = expectedRevision ?? selected.revision
+      requireRevision({ revision })
+      try { await this.api.delete(id, revision, { signal }) }
+      catch (error) {
+        if (current() && id === this.state.project?.id && error instanceof ApiError && error.status === 409) this.patch({ saveConflict: true })
+        throw error
+      }
       if (!current()) return
       const projects = this.state.projects.filter((project) => project.id !== id)
       if (this.state.project?.id === id) {
