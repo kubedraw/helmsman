@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"github.com/kubedraw/helmsman/backend/shared/cleanup"
 	"io"
 	"net/http"
@@ -84,13 +83,15 @@ func New(ctx context.Context, db *sql.DB, cfg *config.Config) (*Handler, error) 
 	discovery := oidc.ClientContext(ctx, client)
 	provider, e := oidc.NewProvider(discovery, issuer)
 	if e != nil {
-		return nil, fmt.Errorf("OIDC discovery failed: %w", e)
+		// Provider errors may contain their HTTP response body, redirects or URLs.
+		// This error reaches the startup logger; retain only the safe stage name.
+		return nil, errors.New("OIDC discovery failed")
 	}
 	var metadata struct {
 		JWKS string `json:"jwks_uri"`
 	}
 	if e = provider.Claims(&metadata); e != nil {
-		return nil, e
+		return nil, errors.New("OIDC discovery metadata is invalid")
 	}
 	if _, e = allowedURL(metadata.JWKS, dev); e != nil {
 		return nil, e
