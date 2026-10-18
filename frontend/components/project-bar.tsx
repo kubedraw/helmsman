@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { ProjectComparison } from "@/components/project-comparison"
 import { ProjectBundles } from "@/components/project-bundles"
 import { FolderOpen, FilePlus2, Save, Trash2, RefreshCw, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -138,6 +139,7 @@ export function ProjectBar({ workspace, state, dirty, locked }: {
           <ul className="mt-2 max-h-28 overflow-auto text-xs">
             {state.selectedRevision.topology?.nodes.map(node => <li key={node.id}>{node.label || node.name} · {node.type}{node.ip ? " · " + node.ip : ""}</li>)}
           </ul>
+          <ProjectComparison revision={state.selectedRevision} state={state} workspace={workspace}/>
           <Button className="mt-3" size="sm" disabled={!canWrite || busy || state.saveConflict}
             onClick={() => { if (state.selectedRevision) setPending({ kind: "restore", revision: state.selectedRevision.revision }) }}>Restore revision</Button>
           {!canWrite && <p className="mt-2 text-xs">Read-only access. An editor can restore a revision.</p>}
