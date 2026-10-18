@@ -33,9 +33,8 @@ async function setup(page,{role="editor",packages=[]}={}){
   if(path==="/api/v1/execution/capabilities")return json(200,{enabled:false})
   if(path==="/api/v1/projects/"+projectId){
    if(request.method()==="PUT"){
-    const body=request.postDataJSON()
-    if(body.expected_revision!==project.revision)return json(409,{error:{code:"conflict",message:"Project changed"},request_id:requestId})
-    const {expected_revision,...fields}=body
+    const {expected_revision,...fields}=request.postDataJSON()
+    if(expected_revision!==project.revision)return json(409,{error:{code:"conflict",message:"Project changed"},request_id:requestId})
     project={...project,...fields,revision:project.revision+1}
    }
    return json(200,project)
