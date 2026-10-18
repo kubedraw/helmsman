@@ -6,6 +6,15 @@ const files = [
   ...workflows["go-ci"].jobs.lint.strategy.matrix.module.map((name) => name + "/go.mod"),
   ...workflows.ci.jobs.containers.strategy.matrix.dockerfile,
 ];
+test("HIGH/CRITICAL в production-зависимостях нельзя пропустить или подавить", () => {
+  for (const suppress of [false, true]) {
+    const changed = structuredClone(workflows);
+    if (suppress) changed.ci.jobs.frontend.steps.find(step => step.run === "pnpm audit --prod --audit-level high")["continue-on-error"] = true;
+    else changed.ci.jobs.frontend.steps = changed.ci.jobs.frontend.steps.filter(step => step.run !== "pnpm audit --prod --audit-level high");
+    assert.throws(() => validateWorkflows(changed, files), /production-зависимостей|подавлять/);
+  }
+});
+
 test("CI соответствует реальной структуре репозитория", () => checkWorkflows());
 test("пропущенный CLI-модуль останавливает проверку", () => {
   const changed = structuredClone(workflows);
