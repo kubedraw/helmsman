@@ -51,6 +51,9 @@ export function validateWorkflows(workflows, files) {
     throw new Error("CI: обязательные Go проверки должны быть включены");
   }
   if (!go.jobs["integration-tests"].env?.HELMSMAN_TEST_DATABASE_URL) throw new Error("CI: integration требует PostgreSQL");
+  if (!(ci.jobs.frontend.steps ?? []).some(step => step.run === "pnpm audit --prod --audit-level high")) {
+    throw new Error("CI: нужна проверка production-зависимостей frontend");
+  }
   for (const workflow of Object.values(workflows)) {
     if (workflow.permissions?.contents !== "read") throw new Error("CI: нужны минимальные разрешения");
     for (const [name, job] of Object.entries(workflow.jobs)) {

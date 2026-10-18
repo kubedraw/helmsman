@@ -34,6 +34,8 @@ jobs:
           version: 11.20.0
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
       - name: Check generated TypeScript API types
         run: pnpm api:check
       - name: Lint
