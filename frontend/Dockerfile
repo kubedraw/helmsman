@@ -1,4 +1,4 @@
-FROM node:25-bookworm-slim AS builder
+FROM node:26-bookworm-slim AS builder
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /src/frontend
 RUN npm install --global pnpm@11.20.0
