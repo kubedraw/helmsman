@@ -1,4 +1,4 @@
-FROM golang:1.27.2-alpine AS builder
+FROM golang:1.27.3-alpine AS builder
 WORKDIR /src/api-gateway
 COPY backend/shared /src/shared
 COPY backend/api-gateway/go.mod backend/api-gateway/go.sum ./
