@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { validateFrontendNodeVersions } from "./frontend-node-version.mjs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -102,6 +103,8 @@ export function checkWorkflows() {
   const workflows = readWorkflows();
   const files = collect(root);
   validateWorkflows(workflows, files);
+  validateFrontendNodeVersions(fs.readFileSync(path.join(root, "frontend/Dockerfile"), "utf8"),
+    JSON.parse(fs.readFileSync(path.join(root, "frontend/package.json"), "utf8")), workflows);
   const sources = names => Object.fromEntries(names.map(name => [name, fs.readFileSync(path.join(root, name), "utf8")]));
   validateGoToolchains(workflows,
     sources(files.filter(name => /^Dockerfile(?:[.].*)?$/.test(path.posix.basename(name)))),
