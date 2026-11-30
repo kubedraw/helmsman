@@ -72,8 +72,40 @@ export function validateWorkflows(workflows, files) {
   }
   if (docker.jobs.build.permissions?.packages !== "write" || !docker.jobs.scan) throw new Error("CI: нужна публикация и проверка образа");
 }
+export function validateGoToolchains(workflows, dockerfiles, labs) {
+  let version;
+  for (const [name, source] of Object.entries(dockerfiles)) {
+    for (const header of source.match(/^FROM\s+golang:\S+/gm) ?? []) {
+      const current = header.match(/^FROM\s+golang:(\d+\.\d+\.\d+)(?:$|[-@])/i)?.[1];
+      if (!current || (version && current !== version)) throw new Error("CI: несогласованная версия Go в Docker builder " + name);
+      version = current;
+    }
+  }
+  if (!version) throw new Error("CI: отсутствует закреплённый Go Docker builder");
+  for (const [workflowName, workflow] of Object.entries(workflows)) {
+    for (const [jobName, job] of Object.entries(workflow.jobs)) {
+      for (const step of job.steps ?? []) {
+        if (step.uses?.startsWith("actions/setup-go@") && step.with?.["go-version"] !== version) {
+          throw new Error("CI: setup-go должен совпадать с Go Docker builder: " + workflowName + "/" + jobName);
+        }
+      }
+    }
+  }
+  for (const [name, source] of Object.entries(labs)) {
+    for (const expression of [/\bgolang:(\d+\.\d+\.\d+)\b/g, /GOTOOLCHAIN=go(\d+\.\d+\.\d+)(?=$|[\s\\"'])/g]) {
+      const matches = [...source.matchAll(expression)];
+      if (matches.length !== 1 || matches[0][1] !== version) throw new Error("CI: образ Go и GOTOOLCHAIN стенда должны совпадать с Docker builder: " + name);
+    }
+  }
+}
 export function checkWorkflows() {
-  validateWorkflows(readWorkflows(), collect(root));
+  const workflows = readWorkflows();
+  const files = collect(root);
+  validateWorkflows(workflows, files);
+  const sources = names => Object.fromEntries(names.map(name => [name, fs.readFileSync(path.join(root, name), "utf8")]));
+  validateGoToolchains(workflows,
+    sources(files.filter(name => /^Dockerfile(?:[.].*)?$/.test(path.posix.basename(name)))),
+    sources(["scripts/database-recovery.mjs", "scripts/keycloak-integration.mjs"]));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   checkWorkflows();

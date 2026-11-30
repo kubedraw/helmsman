@@ -14,13 +14,15 @@ govulncheck блокирует CI при уязвимостях в вызыва�
 
 Trivy сканирует зависимости, секреты и конфигурацию, а также опубликованные образы. Его находки сохраняются в JSON-артефактах и работают в report mode, как в исходных workflows: наличие находки не блокирует CI, но ошибка самого сканера останавливает job. Отчёты требуют отдельного просмотра; зелёный CI не означает отсутствие всех уязвимостей в зависимостях или образах.
 
-Закреплены версии Go 1.27.2, golangci-lint 2.14.0, go-junit-report 2.1.0, govulncheck 1.9.0, Gitleaks 8.30.1, Trivy 0.75.0, actionlint 1.7.12. Actions закреплены SHA с комментариями версий и обновляются Dependabot. Версии утилит в go install следует обновлять отдельно.
+Закреплены версии Go 1.27.4, golangci-lint 2.14.0, go-junit-report 2.1.0, govulncheck 1.9.0, Gitleaks 8.30.1, Trivy 0.75.0, actionlint 1.7.12. Actions закреплены SHA с комментариями версий и обновляются Dependabot. Версии утилит в go install следует обновлять отдельно.
 
 ## Общий pipeline
 
 ci.yml запускает Go CI и сохраняет проверки frontend (lint, типы, тесты, сборку и Playwright), сборку девяти контейнеров, Compose, Helm и Terraform. Проверки работают для PR во все ветки, включая последовательные PR разработки и Dependabot.
 
 Job dependency-configuration проверяет Dependabot, покрытие Go-модулей и Dockerfile, ограничения публикации и SHA actions. Регрессионные тесты доказывают, что ошибки go test не теряются после генерации отчёта. Actionlint дополнительно проверяет синтаксис workflows.
+
+Проверка workflows также сопоставляет версию Go во всех Docker builders, шагах actions/setup-go и стендах backup/restore и Keycloak. Образ Go и GOTOOLCHAIN каждого стенда должны совпадать с версией builder; расхождение останавливает CI.
 
 ## GHCR
 

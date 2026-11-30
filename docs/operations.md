@@ -2,7 +2,7 @@
 
 ## Локальный запуск
 
-Git Bash, Docker Desktop с Linux containers, Node 24 и Go 1.27.2:
+Git Bash, Docker Desktop с Linux containers, Node 24 и Go 1.27.4:
 
 ```bash
 bash deployments/docker-compose/init-secrets.sh
