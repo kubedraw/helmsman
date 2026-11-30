@@ -1,4 +1,4 @@
-FROM golang:1.27.2-alpine AS builder
+FROM golang:1.27.4-alpine AS builder
 WORKDIR /src/auth
 COPY backend/shared /src/shared
 COPY backend/auth/go.mod backend/auth/go.sum ./
