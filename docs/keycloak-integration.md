@@ -6,7 +6,7 @@
 node scripts/keycloak-integration.mjs
 ```
 
-Нужны Docker, Node.js 24, Git и tar. Образ Go по умолчанию golang:1.27.2; HELMSMAN_KEYCLOAK_GO_IMAGE позволяет выбрать локальный совместимый образ с Go и C compiler для race detector. Загрузка образов требует доступа к реестрам.
+Нужны Docker, Node.js 24, Git и tar. Образ Go по умолчанию golang:1.27.4; HELMSMAN_KEYCLOAK_GO_IMAGE позволяет выбрать локальный совместимый образ с Go и C compiler для race detector. Загрузка образов требует доступа к реестрам.
 
 Стенд импортирует одноразовый realm с confidential client: Authorization Code включён, PKCE S256 обязателен, password grant и service accounts выключены. Client secret, пароль тестового пользователя и пароль PostgreSQL генерируются заново, передаются через частные временные файлы и не выводятся в консоль.
 

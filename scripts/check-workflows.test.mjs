@@ -1,11 +1,59 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkWorkflows, readWorkflows, validateWorkflows } from "./check-workflows.mjs";
+import fs from "node:fs";
+import { checkWorkflows, readWorkflows, validateWorkflows, validateGoToolchains } from "./check-workflows.mjs";
 const workflows = readWorkflows();
 const files = [
   ...workflows["go-ci"].jobs.lint.strategy.matrix.module.map((name) => name + "/go.mod"),
   ...workflows.ci.jobs.containers.strategy.matrix.dockerfile,
 ];
+function toolchains() {
+  const sources = names => Object.fromEntries(names.map(name => [name, fs.readFileSync(new URL("../" + name, import.meta.url), "utf8")]));
+  return {
+    workflows: readWorkflows(),
+    dockerfiles: sources(workflows.ci.jobs.containers.strategy.matrix.dockerfile),
+    labs: sources(["scripts/database-recovery.mjs", "scripts/keycloak-integration.mjs"]),
+  };
+}
+function checkToolchains(value) { validateGoToolchains(value.workflows, value.dockerfiles, value.labs); }
+
+test("версия Go совпадает в CI, Docker builders и интеграционных стендах", () => checkToolchains(toolchains()));
+test("каждый setup-go обязан использовать версию Docker builder", () => {
+  for (const [workflowName, workflow] of Object.entries(workflows)) {
+    for (const [jobName, job] of Object.entries(workflow.jobs)) {
+      for (const [index, step] of (job.steps ?? []).entries()) {
+        if (!step.uses?.startsWith("actions/setup-go@")) continue;
+        const changed = toolchains();
+        delete changed.workflows[workflowName].jobs[jobName].steps[index].with["go-version"];
+        assert.throws(() => checkToolchains(changed), /setup-go/);
+      }
+    }
+  }
+  const changed = toolchains();
+  changed.workflows.ci.jobs.extra = { steps: [{ uses: "actions/setup-go@fixture", with: { "go-version": "1.27.2" } }] };
+  assert.throws(() => checkToolchains(changed), /setup-go/);
+});
+test("расхождение или плавающая версия Go Docker builder останавливает проверку", () => {
+  for (const tag of ["1.27.2-alpine", "latest"]) {
+    const changed = toolchains();
+    const name = "backend/auth/Dockerfile";
+    changed.dockerfiles[name] = changed.dockerfiles[name].replace(/golang:\S+/, "golang:" + tag);
+    assert.throws(() => checkToolchains(changed), /Go.*Docker builder/);
+  }
+});
+test("образ и GOTOOLCHAIN каждого интеграционного стенда проверяются независимо", () => {
+  for (const name of Object.keys(toolchains().labs)) {
+    for (const [expression, replacement] of [
+      [/golang:\d+\.\d+\.\d+/, "golang:1.27.2"],
+      [/GOTOOLCHAIN=go\d+\.\d+\.\d+/, "GOTOOLCHAIN=go1.27.2"],
+      [/GOTOOLCHAIN=go\d+\.\d+\.\d+/, "GOTOOLCHAIN=auto"],
+    ]) {
+      const changed = toolchains();
+      changed.labs[name] = changed.labs[name].replace(expression, replacement);
+      assert.throws(() => checkToolchains(changed), /GOTOOLCHAIN стенда/);
+    }
+  }
+});
 test("HIGH/CRITICAL в production-зависимостях нельзя пропустить или подавить", () => {
   for (const suppress of [false, true]) {
     const changed = structuredClone(workflows);

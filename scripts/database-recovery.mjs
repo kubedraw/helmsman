@@ -10,7 +10,7 @@ const database=prefix+"-db",resources=[]
 const controller=new AbortController(),stop=()=>controller.abort()
 process.once("SIGINT",stop);process.once("SIGTERM",stop)
 const mount=(source,target,readonly=false)=>["--mount","type=bind,source="+source+",target="+target+(readonly?",readonly":"")]
-const goImage=process.env.HELMSMAN_RECOVERY_GO_IMAGE||"golang:1.27.2"
+const goImage=process.env.HELMSMAN_RECOVERY_GO_IMAGE||"golang:1.27.4"
 let temporary,networkCreated=false,report
 async function command(args,{input,allowFailure=false,signal=controller.signal}={}){
  return new Promise((resolve,reject)=>{
@@ -29,7 +29,7 @@ const dbExec=(...args)=>command(["exec",database,...args])
 async function goTest(phase){
  const dbName="helmsman_recovery_"+(phase==="SeedSource"?"source":"target"),name=prefix+"-"+phase.toLowerCase()
  const envFile=path.join(temporary,phase+".env")
- await writeFile(envFile,"HELMSMAN_TEST_RECOVERY_DATABASE_URL=postgres://helmsman_test:"+password+"@"+database+":5432/"+dbName+"?sslmode=disable\nHELMSMAN_TEST_RECOVERY_CONFIRM=isolated-disposable-databases\nGOTOOLCHAIN=go1.27.2\n",{mode:0o600})
+ await writeFile(envFile,"HELMSMAN_TEST_RECOVERY_DATABASE_URL=postgres://helmsman_test:"+password+"@"+database+":5432/"+dbName+"?sslmode=disable\nHELMSMAN_TEST_RECOVERY_CONFIRM=isolated-disposable-databases\nGOTOOLCHAIN=go1.27.4\n",{mode:0o600})
  resources.push(name)
  const result=await command(["run","--rm","--name",name,"--label",label,"--network",prefix,"--env-file",envFile,
   ...mount(temporary,"/input",true),"--mount","type=volume,source=helmsman-test-gocache,target=/root/.cache/go-build",

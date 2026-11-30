@@ -29,7 +29,7 @@ async function command(args,{input,allowFailure=false,stream=false,signal=contro
   })
  })
 }
-const goImage=process.env.HELMSMAN_KEYCLOAK_GO_IMAGE||"golang:1.27.2"
+const goImage=process.env.HELMSMAN_KEYCLOAK_GO_IMAGE||"golang:1.27.4"
 const tmp=path.join(root,"tmp"),report=path.join(tmp,"keycloak-reports",id)
 const mount=(source,target,readonly=false)=>["--mount","type=bind,source="+source+",target="+target+(readonly?",readonly":"")]
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -80,7 +80,7 @@ try{
  const list=path.join(temporary,"source-files")
  await writeFile(list,names.join("\0")+"\0")
  execFileSync("tar",["-cf",path.relative(root,path.join(temporary,"source.tar")),"--null","-T",path.relative(root,list)],{cwd:root})
- await writeFile(path.join(temporary,"go.env"),"HELMSMAN_TEST_DATABASE_URL=postgres://helmsman_test:"+password+"@"+db+":5432/helmsman_test?sslmode=disable\nHELMSMAN_TEST_OIDC_ISSUER=http://127.0.0.1:8080/realms/helmsman-test\nHELMSMAN_TEST_OIDC_CLIENT_SECRET="+clientSecret+"\nHELMSMAN_TEST_OIDC_USERNAME=helmsman-test\nHELMSMAN_TEST_OIDC_PASSWORD="+userPassword+"\nGOTOOLCHAIN=go1.27.2\n",{mode:0o600})
+ await writeFile(path.join(temporary,"go.env"),"HELMSMAN_TEST_DATABASE_URL=postgres://helmsman_test:"+password+"@"+db+":5432/helmsman_test?sslmode=disable\nHELMSMAN_TEST_OIDC_ISSUER=http://127.0.0.1:8080/realms/helmsman-test\nHELMSMAN_TEST_OIDC_CLIENT_SECRET="+clientSecret+"\nHELMSMAN_TEST_OIDC_USERNAME=helmsman-test\nHELMSMAN_TEST_OIDC_PASSWORD="+userPassword+"\nGOTOOLCHAIN=go1.27.4\n",{mode:0o600})
  const runner=prefix+"-runner"
  resources.push(runner)
  console.log("Starting real Authorization Code + PKCE against disposable Keycloak")

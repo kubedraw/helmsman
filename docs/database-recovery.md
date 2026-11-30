@@ -46,7 +46,7 @@ Restore отказывается работать с postgres/template0/template
 node scripts/database-recovery.mjs
 ```
 
-Нужны Node.js 24, Git, tar и Docker. Создаётся PostgreSQL 18 в собственной сети без портов хоста, отдельные source/target/invalid БД и случайный пароль. Production БД и работающие сервисы не используются. HELMSMAN_RECOVERY_GO_IMAGE позволяет выбрать локальный образ с Go 1.27.2 и C compiler; по умолчанию используется golang:1.27.2.
+Нужны Node.js 24, Git, tar и Docker. Создаётся PostgreSQL 18 в собственной сети без портов хоста, отдельные source/target/invalid БД и случайный пароль. Production БД и работающие сервисы не используются. HELMSMAN_RECOVERY_GO_IMAGE позволяет выбрать локальный образ с Go 1.27.4 и C compiler; по умолчанию используется golang:1.27.4.
 
 Проверяются настоящие pg_dump/pg_restore: отказ перезаписи backup, повреждённый архив с читаемым TOC, откат SQL при неполной схеме, отказ непустой цели, migration checksums/idempotency, две редакции и работа history trigger, bytea и SHA-256 пакетов/артефактов, роли команд, шаблоны, очищенные credentials и fencing прежнего running execution.
 
