@@ -1,5 +1,8 @@
+import {readFileSync} from "node:fs"
+import {validateFrontendNodeVersions} from "./frontend-node-version.mjs"
 import {spawnSync} from "node:child_process"
 import assert from "node:assert/strict"
+validateFrontendNodeVersions(readFileSync("frontend/Dockerfile","utf8"),JSON.parse(readFileSync("frontend/package.json","utf8")))
 const r=spawnSync("docker",["compose","-f","deployments/docker-compose/docker-compose.yml","config","--format","json","--no-env-resolution"],{encoding:"utf8",env:{...process.env,MSYS_NO_PATHCONV:"1"}})
 if(r.error)throw r.error
 assert.equal(r.status,0,r.stderr)

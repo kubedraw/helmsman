@@ -25,7 +25,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
       - name: Set up pnpm
@@ -57,7 +57,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: {node-version: "24"}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: {version: 11.20.0}
@@ -102,14 +102,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: {node-version: "24"}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: {version: 11.20.0}
       - name: Install YAML parser from locked frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
+      - name: Verify recovery startup and safe diagnostics
+        run: node --test scripts/database-recovery-support.test.mjs
       - name: Verify isolated PostgreSQL backup and restore
         run: node scripts/database-recovery.mjs
+      - name: Save recovery diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: database-recovery-results
+          path: tmp/database-recovery-reports
+          retention-days: 7
       - name: Test Helm installer checksum verification
         run: node --test scripts/helm-install.test.mjs
       - name: Install verified Helm
@@ -144,7 +153,7 @@ jobs:
     permissions: {contents: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: {node-version: "24"}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: {version: 11.20.0}
@@ -152,10 +161,10 @@ jobs:
       - run: node --test scripts/check-dependencies.test.mjs
       - run: node scripts/check-dependencies.mjs
 
-      - run: node --test scripts/test-go.test.mjs scripts/check-workflows.test.mjs
+      - run: node --test scripts/test-go.test.mjs scripts/check-workflows.test.mjs scripts/frontend-node-version.test.mjs
       - run: node scripts/check-workflows.mjs
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with: {go-version: "1.27.4"}
+        with: {go-version: "1.27.5"}
       - name: Validate GitHub Actions workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
