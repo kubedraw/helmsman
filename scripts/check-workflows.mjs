@@ -71,9 +71,15 @@ export function validateWorkflows(workflows, files) {
   if (recovery.length !== 1 || recovery[0].if || recovery[0]["continue-on-error"] || ci.jobs.deployments.if) {
     throw new Error("CI: восстановление PostgreSQL должно проверяться без пропусков");
   }
+  const diagnostics = ci.jobs.deployments.steps.filter(step => step.uses?.startsWith("actions/upload-artifact@") && step.with?.name === "database-recovery-results");
+  if (diagnostics.length !== 1 || diagnostics[0].if !== "always()" || diagnostics[0].with?.path !== "tmp/database-recovery-reports") {
+    throw new Error("CI: отчёты восстановления должны сохраняться при ошибке без временных credentials");
+  }
+  const support = ci.jobs.deployments.steps.filter(step => step.run === "node --test scripts/database-recovery-support.test.mjs");
+  if (support.length !== 1 || support[0].if) throw new Error("CI: регрессии готовности PostgreSQL должны проверяться без пропусков");
   if (docker.jobs.build.permissions?.packages !== "write" || !docker.jobs.scan) throw new Error("CI: нужна публикация и проверка образа");
 }
-export function validateGoToolchains(workflows, dockerfiles, labs) {
+export function validateGoToolchains(workflows, dockerfiles, labs, modules = {}) {
   let version;
   for (const [name, source] of Object.entries(dockerfiles)) {
     for (const header of source.match(/^FROM\s+golang:\S+/gm) ?? []) {
@@ -83,6 +89,11 @@ export function validateGoToolchains(workflows, dockerfiles, labs) {
     }
   }
   if (!version) throw new Error("CI: отсутствует закреплённый Go Docker builder");
+  for (const [name, source] of Object.entries(modules)) {
+    if (source.match(/^toolchain go(\d+\.\d+\.\d+)$/m)?.[1] !== version) {
+      throw new Error("CI: toolchain Go-модуля должен совпадать с Docker builder: " + name);
+    }
+  }
   for (const [workflowName, workflow] of Object.entries(workflows)) {
     for (const [jobName, job] of Object.entries(workflow.jobs)) {
       for (const step of job.steps ?? []) {
@@ -108,7 +119,8 @@ export function checkWorkflows() {
   const sources = names => Object.fromEntries(names.map(name => [name, fs.readFileSync(path.join(root, name), "utf8")]));
   validateGoToolchains(workflows,
     sources(files.filter(name => /^Dockerfile(?:[.].*)?$/.test(path.posix.basename(name)))),
-    sources(["scripts/database-recovery.mjs", "scripts/keycloak-integration.mjs"]));
+    sources(["scripts/database-recovery.mjs", "scripts/keycloak-integration.mjs"]),
+    sources(files.filter(name => name.endsWith("/go.mod"))));
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   checkWorkflows();

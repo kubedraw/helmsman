@@ -46,8 +46,8 @@ Restore отказывается работать с postgres/template0/template
 node scripts/database-recovery.mjs
 ```
 
-Нужны Node.js 24, Git, tar и Docker. Создаётся PostgreSQL 18 в собственной сети без портов хоста, отдельные source/target/invalid БД и случайный пароль. Production БД и работающие сервисы не используются. HELMSMAN_RECOVERY_GO_IMAGE позволяет выбрать локальный образ с Go 1.27.4 и C compiler; по умолчанию используется golang:1.27.4.
+Нужны Node.js 24, Git, tar и Docker. Создаётся PostgreSQL 18 в собственной сети без портов хоста, отдельные source/target/invalid БД и случайный пароль. Production БД и работающие сервисы не используются. HELMSMAN_RECOVERY_GO_IMAGE позволяет выбрать локальный образ с Go 1.27.5 и C compiler; по умолчанию используется golang:1.27.5.
 
 Проверяются настоящие pg_dump/pg_restore: отказ перезаписи backup, повреждённый архив с читаемым TOC, откат SQL при неполной схеме, отказ непустой цели, migration checksums/idempotency, две редакции и работа history trigger, bytea и SHA-256 пакетов/артефактов, роли команд, шаблоны, очищенные credentials и fencing прежнего running execution.
 
-Отчёты находятся в tmp/database-recovery-reports/<ID>. Все контейнеры/сеть и временные credentials удаляются по ownership label и точному private пути. Go caches сохраняются. Проверка обязательна в CI deployments; её нельзя отключить условием или подавлением ошибки.
+Готовность проверяется по TCP: временный socket-only сервер initdb не считается запущенной БД. Отчёты находятся в tmp/database-recovery-reports/<ID>; при сбое команды failure.log содержит ограниченную диагностику с удалённым паролем и credentials URL. В CI отчёты сохраняются как database-recovery-results и при ошибке проверки. Все контейнеры/сеть и временные credentials удаляются по ownership label и точному private пути. Go caches сохраняются. Проверка обязательна в CI deployments; её нельзя отключить условием или подавлением ошибки.
