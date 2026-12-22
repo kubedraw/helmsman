@@ -1,3 +1,4 @@
+import {waitForRecoveryPostgres,recoveryDiagnostics} from "./database-recovery-support.mjs"
 import {spawn,execFileSync} from "node:child_process"
 import {randomBytes,randomUUID} from "node:crypto"
 import {mkdir,mkdtemp,writeFile,realpath,chmod,rm} from "node:fs/promises"
@@ -10,32 +11,35 @@ const database=prefix+"-db",resources=[]
 const controller=new AbortController(),stop=()=>controller.abort()
 process.once("SIGINT",stop);process.once("SIGTERM",stop)
 const mount=(source,target,readonly=false)=>["--mount","type=bind,source="+source+",target="+target+(readonly?",readonly":"")]
-const goImage=process.env.HELMSMAN_RECOVERY_GO_IMAGE||"golang:1.27.4"
+const goImage=process.env.HELMSMAN_RECOVERY_GO_IMAGE||"golang:1.27.5"
 let temporary,networkCreated=false,report
 async function command(args,{input,allowFailure=false,signal=controller.signal}={}){
- return new Promise((resolve,reject)=>{
+ const result=await new Promise((resolve,reject)=>{
   const child=spawn("docker",args,{windowsHide:true,stdio:["pipe","pipe","pipe"],...(signal===false?{}:{signal})})
   const out=[],err=[]
   child.stdout.on("data",value=>out.push(value));child.stderr.on("data",value=>err.push(value))
   child.stdin.on("error",()=>{});child.stdin.end(input)
   child.once("error",reject);child.once("close",code=>{
-   const result={code,stdout:Buffer.concat(out).toString(),stderr:Buffer.concat(err).toString()}
-   if(code&&!allowFailure)reject(new Error("Isolated recovery command failed; inspect the local test report"))
-   else resolve(result)
+   resolve({code,stdout:Buffer.concat(out).toString(),stderr:Buffer.concat(err).toString()})
   })
  })
+ if(result.code&&!allowFailure){
+  if(report)await writeFile(path.join(report,"failure.log"),recoveryDiagnostics(result,[password]),{mode:0o600})
+  throw new Error("Isolated recovery docker "+args[0]+" failed (exit "+result.code+"); inspect the local test report")
+ }
+ return result
 }
 const dbExec=(...args)=>command(["exec",database,...args])
 async function goTest(phase){
  const dbName="helmsman_recovery_"+(phase==="SeedSource"?"source":"target"),name=prefix+"-"+phase.toLowerCase()
  const envFile=path.join(temporary,phase+".env")
- await writeFile(envFile,"HELMSMAN_TEST_RECOVERY_DATABASE_URL=postgres://helmsman_test:"+password+"@"+database+":5432/"+dbName+"?sslmode=disable\nHELMSMAN_TEST_RECOVERY_CONFIRM=isolated-disposable-databases\nGOTOOLCHAIN=go1.27.4\n",{mode:0o600})
+ await writeFile(envFile,"HELMSMAN_TEST_RECOVERY_DATABASE_URL=postgres://helmsman_test:"+password+"@"+database+":5432/"+dbName+"?sslmode=disable\nHELMSMAN_TEST_RECOVERY_CONFIRM=isolated-disposable-databases\nGOTOOLCHAIN=go1.27.5\n",{mode:0o600})
  resources.push(name)
  const result=await command(["run","--rm","--name",name,"--label",label,"--network",prefix,"--env-file",envFile,
   ...mount(temporary,"/input",true),"--mount","type=volume,source=helmsman-test-gocache,target=/root/.cache/go-build",
   "--mount","type=volume,source=helmsman-test-modcache,target=/go/pkg/mod",goImage,"bash","-ec",
   "mkdir -p /workspace; tar -xf /input/source.tar -C /workspace; cd /workspace/backend/shared; go test -race -count=1 -timeout=3m -run '^TestRecovery"+phase+"$' -v ./migrations"],{allowFailure:true})
- await writeFile(path.join(report,phase+".log"),result.stdout+result.stderr)
+ await writeFile(path.join(report,phase+".log"),recoveryDiagnostics(result,[password]))
  if(result.code)throw new Error("Recovery "+phase+" verification failed")
 }
 const password=randomBytes(32).toString("hex")
@@ -51,13 +55,7 @@ try{
  await command(["run","-d","--name",database,"--label",label,"--network",prefix,
   "-e","POSTGRES_USER=helmsman_test","-e","POSTGRES_DB=helmsman_recovery_source","-e","POSTGRES_PASSWORD_FILE=/run/secrets/password",
   ...mount(path.join(temporary,"db_password"),"/run/secrets/password",true),...mount(path.join(root,"scripts"),"/scripts",true),"postgres:18-alpine"])
- const deadline=Date.now()+60000
- for(;;){
-  const ready=await command(["exec",database,"pg_isready","-U","helmsman_test","-d","helmsman_recovery_source"],{allowFailure:true})
-  if(ready.code===0)break
-  if(Date.now()>deadline)throw new Error("Disposable PostgreSQL did not become ready")
-  await new Promise(resolve=>setTimeout(resolve,1000))
- }
+ await waitForRecoveryPostgres(command,database,{signal:controller.signal})
  for(const db of ["helmsman_recovery_target","helmsman_recovery_invalid"])await dbExec("createdb","-U","helmsman_test",db)
  const names=[...new Set(execFileSync("git",["ls-files","-z","--cached","--others","--exclude-standard"],{cwd:root}).toString().split("\0").filter(Boolean))]
  for(const name of names)if(!(await realpath(path.join(root,name))).startsWith(root+path.sep))throw new Error("Source snapshot escapes the checkout")

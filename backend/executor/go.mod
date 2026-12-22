@@ -2,14 +2,14 @@ module github.com/kubedraw/helmsman/backend/executor
 
 go 1.26.0
 
-toolchain go1.27.2
+toolchain go1.27.5
 
 require (
 	github.com/google/uuid v1.6.0
 	github.com/kubedraw/helmsman/backend/shared v0.0.0
 	github.com/lib/pq v1.12.3
 	go.uber.org/zap v1.28.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 )
 
 require (
@@ -39,7 +39,7 @@ require (
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
 	go.uber.org/multierr v1.10.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect

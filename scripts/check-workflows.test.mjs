@@ -13,11 +13,22 @@ function toolchains() {
     workflows: readWorkflows(),
     dockerfiles: sources(workflows.ci.jobs.containers.strategy.matrix.dockerfile),
     labs: sources(["scripts/database-recovery.mjs", "scripts/keycloak-integration.mjs"]),
+    modules: sources(workflows["go-ci"].jobs.lint.strategy.matrix.module.map(name => name + "/go.mod")),
   };
 }
-function checkToolchains(value) { validateGoToolchains(value.workflows, value.dockerfiles, value.labs); }
+function checkToolchains(value) { validateGoToolchains(value.workflows, value.dockerfiles, value.labs, value.modules); }
 
 test("версия Go совпадает в CI, Docker builders и интеграционных стендах", () => checkToolchains(toolchains()));
+test("локальный toolchain каждого Go-модуля совпадает с проверенным Go в CI", () => {
+  for (const name of Object.keys(toolchains().modules)) {
+    for (const replacement of ["toolchain go1.27.4", ""]) {
+      const changed = toolchains();
+      changed.modules[name] = changed.modules[name].replace(/^toolchain go\S+$/m, replacement);
+      assert.throws(() => checkToolchains(changed), /toolchain Go-модуля/);
+    }
+  }
+});
+
 test("каждый setup-go обязан использовать версию Docker builder", () => {
   for (const [workflowName, workflow] of Object.entries(workflows)) {
     for (const [jobName, job] of Object.entries(workflow.jobs)) {
@@ -114,4 +125,19 @@ test("сквозную проверку нельзя заменить услов
     change(changed.ci.jobs["stack-smoke"]);
     assert.throws(() => validateWorkflows(changed, files), /настоящего стека/);
   }
+});
+
+test("диагностика восстановления сохраняется при сбое без временных credentials", () => {
+  for (const change of ["remove", "condition", "path"]) {
+    const changed = structuredClone(workflows);
+    const steps = changed.ci.jobs.deployments.steps;
+    const step = steps.find(step => step.with?.name === "database-recovery-results");
+    if (change === "remove") steps.splice(steps.indexOf(step), 1);
+    if (change === "condition") step.if = "success()";
+    if (change === "path") step.with.path = "tmp";
+    assert.throws(() => validateWorkflows(changed, files), /отчёты восстановления/);
+  }
+  const changed = structuredClone(workflows);
+  changed.ci.jobs.deployments.steps.find(step => step.run === "node --test scripts/database-recovery-support.test.mjs").if = "false";
+  assert.throws(() => validateWorkflows(changed, files), /регрессии готовности/);
 });
