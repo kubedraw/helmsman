@@ -9,17 +9,16 @@ import {
   Controls,
   MiniMap,
   addEdge,
-  applyNodeChanges,
-  applyEdgeChanges,
   useNodesInitialized,
-  type NodeChange,
-  type EdgeChange,
+  type NodeChangeset,
+  type EdgeChangeset,
   type Connection,
   type Edge,
   type NodeTypes,
   type ReactFlowInstance,
 } from "@xyflow/react"
 
+import { applyGraphNodeChanges, applyGraphEdgeChanges } from "@/lib/graph-changes"
 import { K8sNode } from "@/components/k8s-node"
 import { Palette } from "@/components/palette"
 import { Inspector } from "@/components/inspector"
@@ -113,15 +112,14 @@ function DesignerInner({ user }: { user: AuthUser }) {
     restoredView.current = projectState.viewRevision
     if (projectState.restoreViewport) void rfRef.current.setViewport(projectState.restoreViewport)
     else if (nodes.length === 0) void rfRef.current.setViewport({ x: 0, y: 0, zoom: 1 })
-    else void rfRef.current.fitView({ padding: 0.25 })
+    else void rfRef.current.fitView({ padding: "25%" })
   }, [nodesInitialized, nodes.length, projectState.viewRevision, projectState.restoreViewport])
 
-  const onNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
-    setNodes((current) => applyNodeChanges(changes.filter((change) =>
-      canEdit || change.type === "select" || change.type === "dimensions"), current))
+  const onNodesChange = useCallback((changes: NodeChangeset<FlowNode>) => {
+    setNodes((current) => applyGraphNodeChanges(changes, current, canEdit))
   }, [canEdit, setNodes])
-  const onEdgesChange = useCallback((changes: EdgeChange[]) => {
-    setEdges((current) => applyEdgeChanges(changes.filter((change) => canEdit || change.type === "select"), current))
+  const onEdgesChange = useCallback((changes: EdgeChangeset<Edge>) => {
+    setEdges((current) => applyGraphEdgeChanges(changes, current, canEdit))
   }, [canEdit, setEdges])
 
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selectedId) ?? null, [nodes, selectedId])
@@ -259,7 +257,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
     setNodes(template.nodes)
     setEdges(template.edges)
     setSelectedId(null)
-    setTimeout(() => rfRef.current?.fitView({ padding: 0.2, duration: 600 }), 50)
+    setTimeout(() => rfRef.current?.fitView({ padding: "20%", duration: 600 }), 50)
   }, [setNodes, setEdges, byKind])
 
   return (
@@ -310,7 +308,7 @@ function DesignerInner({ user }: { user: AuthUser }) {
               onNodeClick={(_, node) => setSelectedId(node.id)}
               onPaneClick={() => setSelectedId(null)}
               fitView
-              fitViewOptions={{ padding: 0.25 }}
+              fitViewOptions={{ padding: "25%" }}
               proOptions={{ hideAttribution: true }}
               defaultEdgeOptions={{ type: "smoothstep" }}
             >
