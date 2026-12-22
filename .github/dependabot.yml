@@ -47,6 +47,10 @@ updates:
       - /backend/storage
       - /backend/topology
       - /frontend
+    # Node.js 25 reached EOL on 2026-06-01. Docker uses Bundler version syntax.
+    ignore:
+      - dependency-name: node
+        versions: ["~> 25.0"]
     schedule: {interval: weekly}
     commit-message: {prefix: "Обновить зависимости", include: scope}
     groups:
