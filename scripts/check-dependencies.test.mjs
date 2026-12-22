@@ -30,3 +30,41 @@ test("запрет обновлений не может скрыть новые 
   changed.updates[0].ignore = [{ "dependency-name": "*" }];
   assert.throws(() => validateDependencies(changed, manifests), /major/);
 });
+
+test("исключение охватывает только неподдерживаемую Node.js 25 в Docker", () => {
+  const docker = config.updates.find(update => update["package-ecosystem"] === "docker");
+  assert.deepEqual(docker.ignore, [{ "dependency-name": "node", versions: ["~> 25.0"] }]);
+  assert.doesNotThrow(() => validateDependencies(config, manifests));
+  const withoutException = structuredClone(config);
+  delete withoutException.updates.find(update => update["package-ecosystem"] === "docker").ignore;
+  assert.doesNotThrow(() => validateDependencies(withoutException, manifests));
+});
+
+test("исключение EOL не может отключить другие версии, пакеты или типы обновлений", () => {
+  const rule = { "dependency-name": "node", versions: ["~> 25.0"] };
+  const invalid = [
+    [{ ...rule, versions: ["*"] }],
+    [{ ...rule, versions: [">= 25"] }],
+    [{ ...rule, versions: ["~> 24.0"] }],
+    [{ ...rule, versions: ["~> 26.0"] }],
+    [{ ...rule, versions: ["~> 25.0", "~> 26.0"] }],
+    [{ ...rule, "dependency-name": "*" }],
+    [{ ...rule, "dependency-name": "node*" }],
+    [{ ...rule, "dependency-name": "golang" }],
+    [{ ...rule, "update-types": ["version-update:semver-major"] }],
+    [rule, rule],
+    [null],
+    null,
+    {},
+  ];
+  for (const ignore of invalid) {
+    const changed = structuredClone(config);
+    changed.updates.find(update => update["package-ecosystem"] === "docker").ignore = ignore;
+    assert.throws(() => validateDependencies(changed, manifests), /нельзя скрывать/);
+  }
+  for (const ecosystem of ["npm", "gomod", "github-actions", "docker-compose", "terraform"]) {
+    const changed = structuredClone(config);
+    changed.updates.find(update => update["package-ecosystem"] === ecosystem).ignore = [rule];
+    assert.throws(() => validateDependencies(changed, manifests), /нельзя скрывать/);
+  }
+});

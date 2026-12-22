@@ -40,10 +40,19 @@ export function validateDependencies(config, files) {
     if (!Array.isArray(directories) || directories.some((value) => typeof value !== "string" || !value.startsWith("/")) ||
         new Set(directories).size !== directories.length) throw new Error("Dependabot: некорректные directories");
     if (update.schedule?.interval !== "weekly") throw new Error("Dependabot: требуется еженедельная проверка");
+    const ignored = update.ignore === undefined ? [] : update.ignore;
+    const validIgnore = Array.isArray(ignored) && (ignored.length === 0 || (
+      ecosystem === "docker" && ignored.length === 1 && ignored[0] &&
+      Object.keys(ignored[0]).sort().join(",") === "dependency-name,versions" &&
+      ignored[0]["dependency-name"] === "node" && JSON.stringify(ignored[0].versions) === '["~> 25.0"]'
+    ));
+    if (!validIgnore) {
+      throw new Error("Dependabot: нельзя скрывать patch/minor или поддерживаемые major; допустимо только исключение Docker node ~> 25.0");
+    }
     const groups = Object.values(update.groups ?? {});
     if (groups.length !== 1 || JSON.stringify(groups[0].patterns) !== '["*"]' ||
         JSON.stringify([...(groups[0]["update-types"] ?? [])].sort()) !== '["minor","patch"]' ||
-        groups[0]["applies-to"] === "security-updates" || update.ignore?.length) {
+        groups[0]["applies-to"] === "security-updates") {
       throw new Error("Dependabot: все patch/minor должны быть в одной группе, major — отдельными PR");
     }
     seen.set(ecosystem, new Set(directories));
