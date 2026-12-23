@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { validatePostgresVersions } from "./postgres-version.mjs";
 import { validateFrontendNodeVersions } from "./frontend-node-version.mjs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -77,6 +78,13 @@ export function validateWorkflows(workflows, files) {
   }
   const support = ci.jobs.deployments.steps.filter(step => step.run === "node --test scripts/database-recovery-support.test.mjs");
   if (support.length !== 1 || support[0].if) throw new Error("CI: регрессии готовности PostgreSQL должны проверяться без пропусков");
+  const configuration = ci.jobs["dependency-configuration"];
+  for (const command of ["node --test scripts/postgres-version.test.mjs", "node scripts/check-workflows.mjs"]) {
+    const steps = configuration?.steps?.filter(step => step.run === command) ?? [];
+    if (configuration?.if || steps.length !== 1 || steps[0].if) {
+      throw new Error("CI: проверка конфигурации PostgreSQL должна выполняться без пропусков");
+    }
+  }
   if (docker.jobs.build.permissions?.packages !== "write" || !docker.jobs.scan) throw new Error("CI: нужна публикация и проверка образа");
 }
 export function validateGoToolchains(workflows, dockerfiles, labs, modules = {}) {
@@ -114,6 +122,10 @@ export function checkWorkflows() {
   const workflows = readWorkflows();
   const files = collect(root);
   validateWorkflows(workflows, files);
+  const compose = parseDocument(fs.readFileSync(path.join(root, "deployments/docker-compose/docker-compose.yml"), "utf8"), { uniqueKeys: true });
+  if (compose.errors.length) throw new Error(compose.errors.map(error => error.message).join("\n"));
+  validatePostgresVersions(compose.toJS().services?.postgres?.image,
+    workflows["go-ci"].jobs["integration-tests"].services?.postgres?.image);
   validateFrontendNodeVersions(fs.readFileSync(path.join(root, "frontend/Dockerfile"), "utf8"),
     JSON.parse(fs.readFileSync(path.join(root, "frontend/package.json"), "utf8")), workflows);
   const sources = names => Object.fromEntries(names.map(name => [name, fs.readFileSync(path.join(root, name), "utf8")]));

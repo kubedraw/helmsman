@@ -1,5 +1,6 @@
-import {waitForRecoveryPostgres,recoveryDiagnostics} from "./database-recovery-support.mjs"
+import {waitForPostgres,recoveryDiagnostics} from "./database-recovery-support.mjs"
 import {spawn,execFileSync} from "node:child_process"
+import {testPostgresImage,postgresMajor,validatePostgresServerVersion} from "./postgres-version.mjs"
 import {randomBytes,randomUUID} from "node:crypto"
 import {mkdir,mkdtemp,writeFile,realpath,chmod,rm} from "node:fs/promises"
 import path from "node:path"
@@ -54,8 +55,11 @@ try{
  resources.push(database)
  await command(["run","-d","--name",database,"--label",label,"--network",prefix,
   "-e","POSTGRES_USER=helmsman_test","-e","POSTGRES_DB=helmsman_recovery_source","-e","POSTGRES_PASSWORD_FILE=/run/secrets/password",
-  ...mount(path.join(temporary,"db_password"),"/run/secrets/password",true),...mount(path.join(root,"scripts"),"/scripts",true),"postgres:18-alpine"])
- await waitForRecoveryPostgres(command,database,{signal:controller.signal})
+  ...mount(path.join(temporary,"db_password"),"/run/secrets/password",true),...mount(path.join(root,"scripts"),"/scripts",true),testPostgresImage])
+ await waitForPostgres(command,database,{databaseName:"helmsman_recovery_source",signal:controller.signal})
+ const serverVersion=await dbExec("psql","-X","-v","ON_ERROR_STOP=1","-U","helmsman_test","-d","helmsman_recovery_source","-Atc","SHOW server_version_num")
+ const serverVersionNum=validatePostgresServerVersion(serverVersion.stdout)
+ console.log("Verified PostgreSQL server_version_num: "+serverVersionNum)
  for(const db of ["helmsman_recovery_target","helmsman_recovery_invalid"])await dbExec("createdb","-U","helmsman_test",db)
  const names=[...new Set(execFileSync("git",["ls-files","-z","--cached","--others","--exclude-standard"],{cwd:root}).toString().split("\0").filter(Boolean))]
  for(const name of names)if(!(await realpath(path.join(root,name))).startsWith(root+path.sep))throw new Error("Source snapshot escapes the checkout")
@@ -88,7 +92,7 @@ try{
  if(nonempty.code===0)throw new Error("Nonempty restore target was accepted")
  console.log("Verifying binary data, revision history, access data and execution fencing")
  await goTest("VerifyTarget")
- await writeFile(path.join(report,"result.json"),JSON.stringify({passed:true,postgres:18,checks:["consistent custom archive","no backup overwrite","corrupt archive rejection","transaction rollback","nonempty target rejection","migrations","history","binary archives","team rights","templates","credential reset","execution fencing"]},null,2)+"\n")
+ await writeFile(path.join(report,"result.json"),JSON.stringify({passed:true,postgres:postgresMajor(testPostgresImage),serverVersionNum,checks:["consistent custom archive","no backup overwrite","corrupt archive rejection","transaction rollback","nonempty target rejection","migrations","history","binary archives","team rights","templates","credential reset","execution fencing"]},null,2)+"\n")
  console.log("Real PostgreSQL backup/restore checks passed")
 }catch(error){console.error(error.message);process.exitCode=1}
 finally{

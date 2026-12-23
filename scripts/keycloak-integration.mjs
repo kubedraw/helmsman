@@ -3,6 +3,8 @@ import {randomUUID,randomBytes} from "node:crypto"
 import {mkdir,mkdtemp,writeFile,realpath,rm,chmod} from "node:fs/promises"
 import path from "node:path"
 import {fileURLToPath} from "node:url"
+import {waitForPostgres} from "./database-recovery-support.mjs"
+import {testPostgresImage,validatePostgresServerVersion} from "./postgres-version.mjs"
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..")
 const id=randomUUID().replaceAll("-","")
@@ -32,7 +34,6 @@ async function command(args,{input,allowFailure=false,stream=false,signal=contro
 const goImage=process.env.HELMSMAN_KEYCLOAK_GO_IMAGE||"golang:1.27.5"
 const tmp=path.join(root,"tmp"),report=path.join(tmp,"keycloak-reports",id)
 const mount=(source,target,readonly=false)=>["--mount","type=bind,source="+source+",target="+target+(readonly?",readonly":"")]
-const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function runOwned(name,args){
  resources.push(name)
  return command(["run","-d","--name",name,"--label",label,"--network",prefix,...args])
@@ -63,14 +64,10 @@ try{
  const password=randomBytes(32).toString("hex")
  await writeFile(path.join(temporary,"db_password"),password+"\n",{mode:0o444})
  await runOwned(db,["-e","POSTGRES_USER=helmsman_test","-e","POSTGRES_DB=helmsman_test","-e","POSTGRES_PASSWORD_FILE=/run/secrets/db_password",
-  ...mount(path.join(temporary,"db_password"),"/run/secrets/db_password",true),"postgres:16-alpine"])
- const deadline=Date.now()+60000
- for(;;){
-  const ready=await command(["exec",db,"pg_isready","-U","helmsman_test","-d","helmsman_test"],{allowFailure:true})
-  if(ready.code===0)break
-  if(Date.now()>deadline)throw new Error("Isolated test PostgreSQL did not start")
-  await delay(1000)
- }
+  ...mount(path.join(temporary,"db_password"),"/run/secrets/db_password",true),testPostgresImage])
+ await waitForPostgres(command,db,{databaseName:"helmsman_test",signal:controller.signal})
+ const serverVersion=await command(["exec",db,"psql","-X","-v","ON_ERROR_STOP=1","-U","helmsman_test","-d","helmsman_test","-Atc","SHOW server_version_num"])
+ const serverVersionNum=validatePostgresServerVersion(serverVersion.stdout)
  const filenames=execFileSync("git",["ls-files","-z","--cached","--others","--exclude-standard"],{cwd:root})
  const names=[...new Set(filenames.toString().split("\0").filter(Boolean))]
  for(const name of names){
@@ -90,7 +87,7 @@ try{
   "--mount","type=volume,source=helmsman-test-modcache,target=/go/pkg/mod",goImage,"bash","-ec",
   "mkdir -p /workspace; tar -xf /input/source.tar -C /workspace; cd /workspace/backend/auth; go test -race -count=1 -timeout=6m -run '^TestKeycloakAuthorizationCodeAcrossAuthReplicas$' -v ./handler"],{stream:true,allowFailure:true})
  await writeFile(path.join(report,"test.log"),result.stdout+result.stderr)
- await writeFile(path.join(report,"result.json"),JSON.stringify({provider:"Keycloak 26.8.0",protocol:"Authorization Code + PKCE S256",passed:result.code===0,exitCode:result.code},null,2)+"\n")
+ await writeFile(path.join(report,"result.json"),JSON.stringify({provider:"Keycloak 26.8.0",protocol:"Authorization Code + PKCE S256",serverVersionNum,passed:result.code===0,exitCode:result.code},null,2)+"\n")
  if(result.code!==0)throw new Error("Real Keycloak protocol verification failed; inspect the local test report")
  console.log("Real Keycloak PKCE and cross-replica browser-session checks passed")
 }catch(error){console.error(error.message);process.exitCode=1}

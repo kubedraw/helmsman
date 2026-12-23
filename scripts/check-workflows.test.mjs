@@ -97,6 +97,20 @@ test("восстановление PostgreSQL нельзя отключить и
  }
 });
 
+test("проверку конфигурации PostgreSQL нельзя отключить", () => {
+  for (const command of ["node --test scripts/postgres-version.test.mjs", "node scripts/check-workflows.mjs"]) {
+    for (const change of ["delete", "skip", "job"]) {
+      const changed = structuredClone(workflows);
+      const job = changed.ci.jobs["dependency-configuration"];
+      const index = job.steps.findIndex(step => step.run === command);
+      if (change === "delete") job.steps.splice(index, 1);
+      if (change === "skip") job.steps[index].if = "false";
+      if (change === "job") job.if = "false";
+      assert.throws(() => validateWorkflows(changed, files), /конфигурации PostgreSQL/);
+    }
+  }
+});
+
 test("новый Dockerfile должен проверяться и публиковаться", () => {
   assert.throws(() => validateWorkflows(workflows, [...files, "tools/Dockerfile"]), /Docker-образов/);
 });
