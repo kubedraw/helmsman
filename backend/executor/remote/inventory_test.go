@@ -70,3 +70,18 @@ func TestArtifactPathsCannotEscapeOwnedJobDirectory(t *testing.T) {
 		t.Fatal("valid canonical path rejected")
 	}
 }
+
+func TestCanonicalJobIDForEveryWorkspaceOperation(t *testing.T) {
+	const canonical = "00000000-0000-4000-8000-0000000000ab"
+	for _, value := range []string{canonical, "00000000-0000-4000-8000-0000000000AB", "{00000000-0000-4000-8000-0000000000ab}"} {
+		actual, err := canonicalJobID(value)
+		if err != nil || actual != canonical {
+			t.Fatalf("job ID was not canonicalized: %q, %v", actual, err)
+		}
+	}
+	for _, value := range []string{"", "../outside", "00000000-0000-0000-0000-000000000000"} {
+		if _, err := canonicalJobID(value); err == nil {
+			t.Fatalf("unsafe job ID accepted: %q", value)
+		}
+	}
+}

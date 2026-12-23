@@ -123,6 +123,8 @@ jobs:
         run: bash scripts/check-executor-preflight.sh
       - name: Verify executor process termination in an isolated container
         run: bash scripts/check-executor-termination.sh
+      - name: Verify executor workspace isolation in an isolated container
+        run: bash scripts/check-executor-workspace.sh
       - name: Test Helm installer checksum verification
         run: node --test scripts/helm-install.test.mjs
       - name: Install verified Helm

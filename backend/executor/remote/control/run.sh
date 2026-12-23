@@ -1,11 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-base="/var/lib/helmsman/jobs/$1"
+workspace_open "$1" existing
+[[ "$2" =~ ^[a-zA-Z0-9_-]+$ ]] || exit 76
 run="$base/control/$2"
 bundle="$base/bundle"
 script="$3"
-install -d -m 0700 "$base/control"
+workspace_directory "$bundle" private existing
+workspace_regular_file "$bundle/$script"
+workspace_directory "$base/control" private create
 # An attempt is never automatically repeated. Cancellation may create this directory first.
 mkdir -m 0700 "$run" || exit 75
 exec setsid --wait /bin/bash -c '

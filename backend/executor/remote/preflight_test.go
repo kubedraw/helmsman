@@ -93,6 +93,19 @@ func TestPreflightSSHResult(t *testing.T) {
 }
 
 func serveControlCommand(listener net.Listener, key ssh.Signer, command, filename, output string, exit uint32) error {
+	expected, err := controlScript(filename)
+	if err != nil {
+		return err
+	}
+	return serveSSHCommand(listener, key, command, func(input []byte) error {
+		if string(input) != string(expected) {
+			return errors.New("control script was not transferred")
+		}
+		return nil
+	}, output, exit)
+}
+
+func serveSSHCommand(listener net.Listener, key ssh.Signer, command string, checkInput func([]byte) error, output string, exit uint32) error {
 	raw, err := listener.Accept()
 	if err != nil {
 		return err
@@ -129,13 +142,12 @@ func serveControlCommand(listener net.Listener, key ssh.Signer, command, filenam
 	if err := request.Reply(true, nil); err != nil {
 		return err
 	}
-	script, err := io.ReadAll(channel)
+	input, err := io.ReadAll(channel)
 	if err != nil {
 		return err
 	}
-	expected, err := controls.ReadFile(filename)
-	if err != nil || string(script) != string(expected) {
-		return errors.New("control script was not transferred")
+	if err := checkInput(input); err != nil {
+		return err
 	}
 	if _, err := io.WriteString(channel, output); err != nil {
 		return err
