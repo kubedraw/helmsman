@@ -1,8 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-run="/var/lib/helmsman/jobs/$1/control/$2"
-install -d -m 0700 "$run"
+workspace_open "$1" create
+[[ "$2" =~ ^[a-zA-Z0-9_-]+$ ]] || exit 3
+workspace_directory "$base/control" private create
+run="$base/control/$2"
+workspace_directory "$run" private create
+workspace_check_tree "$run"
 touch "$run/cancel"
 # The wrapper writes exit only after all children stopped, or before launching any payload.
 if [[ -f "$run/exit" ]]; then

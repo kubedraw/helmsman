@@ -10,10 +10,14 @@ MSYS_NO_PATHCONV=1 docker run --rm --network none -i \
     --mount "type=bind,source=$root,target=/workspace,readonly" \
     "golang:$version" bash -s <<'TEST'
 set -euo pipefail
-control=/workspace/backend/executor/remote/control
+source_control=/workspace/backend/executor/remote/control
+control=/tmp/termination-controls
 job=00000000-0000-4000-8000-000000000001
 base=/var/lib/helmsman/jobs/$job
-mkdir -p "$base/bundle" /tmp/termination-fixture
+install -d -m 0700 "$base" "$base/bundle" "$control" /tmp/termination-fixture
+for name in run stop; do
+    cat "$source_control/workspace.sh" "$source_control/$name.sh" > "$control/$name.sh"
+done
 bash -n "$control/run.sh"
 bash -n "$control/stop.sh"
 

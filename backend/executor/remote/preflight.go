@@ -52,7 +52,7 @@ func (c *Client) Preflight(ctx context.Context, ip, dataDir string) error {
 	if err != nil || !address.Is4() || (dataDir != "" && (path.Clean(dataDir) != dataDir || !strings.HasPrefix(dataDir, "/") || dataDir == "/" || strings.ContainsAny(dataDir, "\x00\r\n"))) {
 		return preflightError("invalid preflight target")
 	}
-	script, err := controls.ReadFile("control/preflight.sh")
+	script, err := controlScript("control/preflight.sh")
 	if err != nil {
 		return preflightError("preflight script unavailable")
 	}

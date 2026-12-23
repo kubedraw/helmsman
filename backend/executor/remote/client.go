@@ -114,15 +114,27 @@ func (c *Client) connect(ctx context.Context) (*ssh.Client, error) {
 	}
 	return ssh.NewClient(connection, channels, requests), nil
 }
-func jobPath(id string) (string, error) {
+func canonicalJobID(id string) (string, error) {
 	parsed, e := uuid.Parse(id)
 	if e != nil || parsed == uuid.Nil {
 		return "", errors.New("invalid job ID")
 	}
-	return "/var/lib/helmsman/jobs/" + parsed.String(), nil
+	return parsed.String(), nil
 }
 func quote(s string) string      { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 func stepKey(step string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(step))) }
+
+func controlScript(name string) ([]byte, error) {
+	workspace, err := controls.ReadFile("control/workspace.sh")
+	if err != nil {
+		return nil, err
+	}
+	script, err := controls.ReadFile(name)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(workspace, '\n'), script...), nil
+}
 
 type limitedBuffer struct {
 	bytes.Buffer
@@ -157,11 +169,28 @@ func (c *Client) small(ctx context.Context, command string, input io.Reader, lim
 	}
 	return output.Bytes(), nil
 }
-func (c *Client) Upload(ctx context.Context, id string, files []File) error {
-	root, e := jobPath(id)
-	if e != nil {
-		return e
+
+func (c *Client) workspaceOperation(ctx context.Context, filename, id string, input io.Reader, limit int, arguments ...string) ([]byte, error) {
+	job, err := canonicalJobID(id)
+	if err != nil {
+		return nil, err
 	}
+	script, err := controlScript(filename)
+	if err != nil {
+		return nil, err
+	}
+	command := "sudo -n /bin/bash -c " + quote(string(script)) + " helmsman " + quote(job)
+	for _, argument := range arguments {
+		command += " " + quote(argument)
+	}
+	return c.small(ctx, command, input, limit)
+}
+
+func (c *Client) Upload(ctx context.Context, id string, files []File) error {
+	if _, err := canonicalJobID(id); err != nil {
+		return err
+	}
+	var e error
 	var buffer bytes.Buffer
 	archive := tar.NewWriter(&buffer)
 	total := 0
@@ -185,28 +214,17 @@ func (c *Client) Upload(ctx context.Context, id string, files []File) error {
 	if e = archive.Close(); e != nil {
 		return e
 	}
-	command := "sudo -n /bin/bash -c " + quote("set -euo pipefail; umask 077; install -d -m 0700 -- "+quote(root)+" "+quote(root+"/bundle")+"; tar --extract --file=- --directory="+quote(root+"/bundle")+" --no-same-owner --same-permissions")
-	_, e = c.small(ctx, command, bytes.NewReader(buffer.Bytes()), 1024)
+	_, e = c.workspaceOperation(ctx, "control/upload.sh", id, bytes.NewReader(buffer.Bytes()), 1024)
 	return e
 }
 func (c *Client) ReadSecret(ctx context.Context, id, name string) ([]byte, error) {
-	root, e := jobPath(id)
-	if e != nil {
-		return nil, e
-	}
 	if !ValidPath(name) || (!strings.HasPrefix(name, "secrets/") && name != "state/join.env") {
 		return nil, errors.New("unsafe secret path")
 	}
-	command := "sudo -n /bin/bash -c " + quote("set -euo pipefail; file="+quote(root+"/bundle/"+name)+"; test -f \"$file\" && test ! -L \"$file\"; test \"$(stat -c '%a' \"$file\")\" = 600; cat -- \"$file\"")
-	return c.small(ctx, command, nil, 64<<10)
+	return c.workspaceOperation(ctx, "control/read-secret.sh", id, nil, 64<<10, name)
 }
 func (c *Client) CleanupSecrets(ctx context.Context, id string) error {
-	root, e := jobPath(id)
-	if e != nil {
-		return e
-	}
-	command := "sudo -n /bin/bash -c " + quote("set -euo pipefail; test \"$(realpath -- "+quote(root+"/bundle")+")\" = "+quote(root+"/bundle")+"; rm -rf -- "+quote(root+"/bundle/secrets")+" "+quote(root+"/bundle/state"))
-	_, e = c.small(ctx, command, nil, 1024)
+	_, e := c.workspaceOperation(ctx, "control/cleanup-secrets.sh", id, nil, 1024)
 	return e
 }
 
@@ -232,14 +250,15 @@ func parseStopConfirmation(output []byte) stopConfirmation {
 }
 
 func (c *Client) confirmStop(ctx context.Context, id, step string) stopConfirmation {
-	if _, e := jobPath(id); e != nil {
-		return stopConfirmation{}
-	}
-	script, e := controls.ReadFile("control/stop.sh")
+	job, e := canonicalJobID(id)
 	if e != nil {
 		return stopConfirmation{}
 	}
-	output, e := c.small(ctx, "sudo -n /bin/bash -s -- "+quote(id)+" "+quote(stepKey(step)), bytes.NewReader(script), 1024)
+	script, e := controlScript("control/stop.sh")
+	if e != nil {
+		return stopConfirmation{}
+	}
+	output, e := c.small(ctx, "sudo -n /bin/bash -s -- "+quote(job)+" "+quote(stepKey(step)), bytes.NewReader(script), 1024)
 	if e != nil {
 		return stopConfirmation{}
 	}
@@ -250,11 +269,16 @@ func (c *Client) Stop(ctx context.Context, id, step string) bool {
 	return c.confirmStop(ctx, id, step).stopped
 }
 func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []string, emit func(string) error) (Outcome, error) {
-	if _, e := jobPath(id); e != nil {
+	job, e := canonicalJobID(id)
+	if e != nil {
 		return Outcome{Stopped: true}, e
 	}
 	if !ValidPath(artifact) || !strings.HasSuffix(artifact, ".sh") || step == "" {
 		return Outcome{Stopped: true}, errors.New("unsafe task script")
+	}
+	script, e := controlScript("control/run.sh")
+	if e != nil {
+		return Outcome{Stopped: true}, e
 	}
 	if emit == nil {
 		emit = func(string) error { return nil }
@@ -275,12 +299,11 @@ func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []s
 	stderr := NewRedactor(secrets, func(line string) error { return emit("stderr: " + line) }, cancel)
 	session.Stdout = stdout
 	session.Stderr = stderr
-	script, _ := controls.ReadFile("control/run.sh")
 	session.Stdin = bytes.NewReader(script)
 	done := make(chan error, 1)
 	// Conservatively assume a command may have started once the request is sent.
 	go func() {
-		done <- session.Run("sudo -n /bin/bash -s -- " + quote(id) + " " + quote(stepKey(step)) + " " + quote(artifact))
+		done <- session.Run("sudo -n /bin/bash -s -- " + quote(job) + " " + quote(stepKey(step)) + " " + quote(artifact))
 	}()
 	outcome := Outcome{Started: true}
 	var commandErr error
