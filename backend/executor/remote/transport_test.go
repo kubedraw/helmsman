@@ -151,3 +151,60 @@ func TestLostTransportCannotReportConfirmedCancellation(t *testing.T) {
 		t.Fatal("lost host reported stopped", outcome, e)
 	}
 }
+
+func TestNonzeroSSHExitRequiresIndependentGroupConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name, response, cause string
+		exit, stopExit        uint32
+		stopped, recorded     bool
+	}{
+		{name: "payload failure", exit: 7, response: "STOPPED 7\n", stopped: true, recorded: true, cause: "exited"},
+		{name: "wrapper failure", exit: 76, response: "STOPPED\n", stopped: true, cause: "exit_status_unconfirmed"},
+		{name: "mismatch", exit: 7, response: "STOPPED 9\n", stopped: true, cause: "exit_status_unconfirmed"},
+		{name: "unknown group", exit: 76, stopExit: 3, cause: "termination_unconfirmed"},
+		{name: "invalid response", exit: 75, response: "STOPPED 999\n", cause: "termination_unconfirmed"},
+		{name: "failed stop command", exit: 7, response: "STOPPED 7\n", stopExit: 3, cause: "termination_unconfirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			serverKey, _ := testSigner(t)
+			clientKey, _ := testSigner(t)
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = listener.Close() }()
+			id, step, artifact := uuid.NewString(), "prepare", "hosts/test/prepare.sh"
+			prefix := "sudo -n /bin/bash -s -- " + quote(id) + " " + quote(stepKey(step))
+			serverDone := make(chan error, 1)
+			go func() {
+				err := serveControlCommand(listener, serverKey, prefix+" "+quote(artifact), "control/run.sh", "", tc.exit)
+				if err == nil {
+					err = serveControlCommand(listener, serverKey, prefix, "control/stop.sh", tc.response, tc.stopExit)
+				}
+				serverDone <- err
+			}()
+			client := &Client{Host: Host{Address: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, User: "fixture"}, signer: clientKey, callback: ssh.FixedHostKey(serverKey.PublicKey())}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			outcome, err := client.Run(ctx, id, step, artifact, nil, nil)
+			if err == nil || !outcome.Started || outcome.Stopped != tc.stopped || outcome.Cause != tc.cause {
+				t.Fatalf("unexpected result: %+v, %v", outcome, err)
+			}
+			if tc.recorded {
+				if outcome.ExitCode == nil || *outcome.ExitCode != int(tc.exit) {
+					t.Fatal("confirmed payload exit code missing", outcome)
+				}
+			} else if outcome.ExitCode != nil {
+				t.Fatal("unconfirmed payload exit code", *outcome.ExitCode)
+			}
+			select {
+			case err := <-serverDone:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal("SSH fixture did not finish")
+			}
+		})
+	}
+}

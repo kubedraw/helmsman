@@ -209,16 +209,45 @@ func (c *Client) CleanupSecrets(ctx context.Context, id string) error {
 	_, e = c.small(ctx, command, nil, 1024)
 	return e
 }
-func (c *Client) Stop(ctx context.Context, id, step string) bool {
+
+type stopConfirmation struct {
+	stopped  bool
+	exitCode *int
+}
+
+func parseStopConfirmation(output []byte) stopConfirmation {
+	value := strings.TrimSpace(string(output))
+	if value == "STOPPED" {
+		return stopConfirmation{stopped: true}
+	}
+	marker, number, ok := strings.Cut(value, " ")
+	if !ok || marker != "STOPPED" {
+		return stopConfirmation{}
+	}
+	code, err := strconv.Atoi(number)
+	if err != nil || code < 0 || code > 255 || strconv.Itoa(code) != number {
+		return stopConfirmation{}
+	}
+	return stopConfirmation{stopped: true, exitCode: &code}
+}
+
+func (c *Client) confirmStop(ctx context.Context, id, step string) stopConfirmation {
 	if _, e := jobPath(id); e != nil {
-		return false
+		return stopConfirmation{}
 	}
 	script, e := controls.ReadFile("control/stop.sh")
 	if e != nil {
-		return false
+		return stopConfirmation{}
 	}
 	output, e := c.small(ctx, "sudo -n /bin/bash -s -- "+quote(id)+" "+quote(stepKey(step)), bytes.NewReader(script), 1024)
-	return e == nil && strings.TrimSpace(string(output)) == "STOPPED"
+	if e != nil {
+		return stopConfirmation{}
+	}
+	return parseStopConfirmation(output)
+}
+
+func (c *Client) Stop(ctx context.Context, id, step string) bool {
+	return c.confirmStop(ctx, id, step).stopped
 }
 func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []string, emit func(string) error) (Outcome, error) {
 	if _, e := jobPath(id); e != nil {
@@ -255,6 +284,7 @@ func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []s
 	}()
 	outcome := Outcome{Started: true}
 	var commandErr error
+	reportedExit := -1
 	select {
 	case commandErr = <-done:
 		outErr, errErr := stdout.Flush(), stderr.Flush()
@@ -270,11 +300,9 @@ func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []s
 		} else {
 			var exit *ssh.ExitError
 			if errors.As(commandErr, &exit) {
-				code := exit.ExitStatus()
-				outcome.ExitCode = &code
-				outcome.Stopped = true
-				outcome.Cause = "exited"
-				return outcome, errors.New("remote script returned a nonzero exit status")
+				// An SSH exit status can also come from the wrapper before it confirms
+				// that the payload's process group has stopped.
+				reportedExit = exit.ExitStatus()
 			}
 		}
 	case <-runCtx.Done():
@@ -282,7 +310,8 @@ func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []s
 		outcome.Cause = "cancelled"
 	}
 	stopping, stop := context.WithTimeout(context.Background(), 20*time.Second)
-	outcome.Stopped = c.Stop(stopping, id, step)
+	confirmation := c.confirmStop(stopping, id, step)
+	outcome.Stopped = confirmation.stopped
 	stop()
 	cleanup.Close(connection)
 	if outcome.Cause == "" {
@@ -294,6 +323,14 @@ func (c *Client) Run(ctx context.Context, id, step, artifact string, secrets []s
 	}
 	if ctx.Err() != nil {
 		return outcome, ctx.Err()
+	}
+	if reportedExit > 0 && reportedExit <= 255 {
+		if confirmation.exitCode != nil && *confirmation.exitCode == reportedExit {
+			outcome.ExitCode = confirmation.exitCode
+			outcome.Cause = "exited"
+			return outcome, errors.New("remote script returned a nonzero exit status")
+		}
+		outcome.Cause = "exit_status_unconfirmed"
 	}
 	if errors.Is(commandErr, ErrOutputLimit) {
 		return outcome, ErrOutputLimit
