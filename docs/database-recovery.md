@@ -1,6 +1,6 @@
 # Резервное копирование и восстановление PostgreSQL
 
-Скрипты используют PostgreSQL client tools того же major, что сервер, или новее. Текущий Compose использует PostgreSQL 18. Пароль передавайте через PGPASSFILE/libpq, а не аргументы команды. Dump содержит данные пользователей, команд, проектов и историю: храните его вне Git в частном каталоге и шифруйте при переносе во внешнее хранилище.
+Скрипты используют PostgreSQL client tools того же major, что сервер, или новее. Текущий Compose использует PostgreSQL 19. Пароль передавайте через PGPASSFILE/libpq, а не аргументы команды. Dump содержит данные пользователей, команд, проектов и историю: храните его вне Git в частном каталоге и шифруйте при переносе во внешнее хранилище.
 
 ## Backup
 
@@ -46,7 +46,9 @@ Restore отказывается работать с postgres/template0/template
 node scripts/database-recovery.mjs
 ```
 
-Нужны Node.js 24, Git, tar и Docker. Создаётся PostgreSQL 18 в собственной сети без портов хоста, отдельные source/target/invalid БД и случайный пароль. Production БД и работающие сервисы не используются. HELMSMAN_RECOVERY_GO_IMAGE позволяет выбрать локальный образ с Go 1.27.5 и C compiler; по умолчанию используется golang:1.27.5.
+Нужны Node.js 24, Git, tar и Docker. Создаётся PostgreSQL 19 в собственной сети без портов хоста, отдельные source/target/invalid БД и случайный пароль. Production БД и работающие сервисы не используются. HELMSMAN_RECOVERY_GO_IMAGE позволяет выбрать локальный образ с Go 1.27.5 и C compiler; по умолчанию используется golang:1.27.5.
+
+Перед тестами проверяется фактический server_version_num, который сохраняется в result.json вместе с major. CI сверяет major в Compose, интеграционных тестах и общем образе PostgreSQL для стендов восстановления и Keycloak. Проверяется backup/restore внутри PostgreSQL 19. Перенос данных с PostgreSQL 18 на 19 требует отдельной проверки.
 
 Проверяются настоящие pg_dump/pg_restore: отказ перезаписи backup, повреждённый архив с читаемым TOC, откат SQL при неполной схеме, отказ непустой цели, migration checksums/idempotency, две редакции и работа history trigger, bytea и SHA-256 пакетов/артефактов, роли команд, шаблоны, очищенные credentials и fencing прежнего running execution.
 

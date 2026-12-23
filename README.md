@@ -109,7 +109,7 @@ bash scripts/check-backend.sh vet
 
 Режим test запускает go test -v -race ./...; race detector требует CGO и C-компилятор. В CI эти команды выполняются на Ubuntu с Go 1.27.5. Генерация Go DTO проверяется командой go generate ./api в backend/shared; обновление TypeScript-типов — pnpm --dir frontend api:generate. Отдельная frontend-задача устанавливает зависимости по frozen lockfile и проверяет генерацию TypeScript-типов и запускает lint, typecheck, тесты и сборку. Ошибки проверок завершают задачу с ненулевым кодом.
 
-Интеграционные тесты миграций используют HELMSMAN_TEST_DATABASE_URL с URL отдельной тестовой PostgreSQL 16; в CI она запускается автоматически. Каждый тест создаёт и удаляет собственную схему.
+Интеграционные тесты миграций используют HELMSMAN_TEST_DATABASE_URL с URL отдельной тестовой PostgreSQL 19; в CI она запускается автоматически. Каждый тест создаёт и удаляет собственную схему.
 
 Для Compose: docker compose -f deployments/docker-compose/docker-compose.yml config --quiet. DB_PASSWORD должен содержать минимум 16 байт. Только тесты сессии: pnpm --dir frontend test:auth.
 

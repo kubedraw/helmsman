@@ -1,39 +1,42 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { waitForRecoveryPostgres, recoveryDiagnostics } from "./database-recovery-support.mjs";
+import { waitForPostgres, recoveryDiagnostics } from "./database-recovery-support.mjs";
 
 test("socket-only initdb не считается готовым PostgreSQL: ожидание продолжается до TCP", async () => {
-  let time = 0, calls = 0;
-  await waitForRecoveryPostgres(async (args, options) => {
-    assert.equal(args[1], "owned-db");
-    assert.equal(args[2], "pg_isready");
-    assert.equal(options.allowFailure, true);
-    calls++;
-    const usesTCP = args.includes("-h") && args[args.indexOf("-h") + 1] === "127.0.0.1";
-    return { code: !usesTCP || time >= 2000 ? 0 : 1 };
-  }, "owned-db", { now: () => time, delay: async ms => { time += ms; } });
-  assert.equal(calls, 3);
-  assert.equal(time, 2000);
+  for (const databaseName of ["helmsman_recovery_source", "helmsman_test"]) {
+    let time = 0, calls = 0;
+    await waitForPostgres(async (args, options) => {
+      assert.equal(args[1], "owned-db");
+      assert.equal(args[2], "pg_isready");
+      assert.equal(args[args.indexOf("-d") + 1], databaseName);
+      assert.equal(options.allowFailure, true);
+      calls++;
+      const usesTCP = args.includes("-h") && args[args.indexOf("-h") + 1] === "127.0.0.1";
+      return { code: !usesTCP || time >= 2000 ? 0 : 1 };
+    }, "owned-db", { databaseName, now: () => time, delay: async ms => { time += ms; } });
+    assert.equal(calls, 3);
+    assert.equal(time, 2000);
+  }
 });
 
 test("недоступная БД ограничена таймаутом, ошибки Docker сохраняются", async () => {
   let time = 0;
-  await assert.rejects(waitForRecoveryPostgres(async () => ({ code: 1 }), "owned-db", {
-    timeoutMs: 1500, now: () => time, delay: async ms => { time += ms; },
+  await assert.rejects(waitForPostgres(async () => ({ code: 1 }), "owned-db", {
+    databaseName: "helmsman_test", timeoutMs: 1500, now: () => time, delay: async ms => { time += ms; },
   }), /did not become ready/);
   assert.equal(time, 1500);
   const failure = new Error("Docker is unavailable");
-  await assert.rejects(waitForRecoveryPostgres(async () => { throw failure; }, "owned-db"), error => error === failure);
+  await assert.rejects(waitForPostgres(async () => { throw failure; }, "owned-db", { databaseName: "helmsman_test" }), error => error === failure);
 });
 
 test("отмена прекращает ожидание без новых запросов Docker", async () => {
   const controller = new AbortController();
   let calls = 0;
-  await assert.rejects(waitForRecoveryPostgres(async (_args, options) => {
+  await assert.rejects(waitForPostgres(async (_args, options) => {
     assert.equal(options.signal, controller.signal);
     calls++;
     return { code: 1 };
-  }, "owned-db", { signal: controller.signal, delay: async () => controller.abort() }), { name: "AbortError" });
+  }, "owned-db", { databaseName: "helmsman_test", signal: controller.signal, delay: async () => controller.abort() }), { name: "AbortError" });
   assert.equal(calls, 1);
 });
 

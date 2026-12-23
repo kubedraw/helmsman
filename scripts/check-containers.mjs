@@ -12,7 +12,7 @@ for(const [name,service] of Object.entries(services)){
  assert.equal(service.container_name,undefined)
  if(name==="postgres"){
   assert.equal(service.ports,undefined)
-  assert.ok(service.volumes.some(volume=>volume.type==="volume"&&volume.target==="/var/lib/postgresql"),"PostgreSQL 18 requires a versioned data directory under /var/lib/postgresql")
+  assert.ok(service.volumes.some(volume=>volume.type==="volume"&&volume.target==="/var/lib/postgresql"),"PostgreSQL 18+ requires a versioned data directory under /var/lib/postgresql")
   assert.ok(!service.volumes.some(volume=>volume.target==="/var/lib/postgresql/data"))
   continue
  }
