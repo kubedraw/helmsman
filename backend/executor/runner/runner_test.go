@@ -64,9 +64,13 @@ type fakeHost struct {
 	cancel  context.CancelFunc
 }
 
-func (f *fakeHost) Preflight(context.Context, string, string) error {
+func (f *fakeHost) Preflight(ctx context.Context, _, _ string) error {
 	if f.failure == "preflight" {
-		return errors.New("not empty")
+		return errors.New("private-fixture")
+	}
+	if f.failure == "preflight_cancel" {
+		f.cancel()
+		return ctx.Err()
 	}
 	return nil
 }
@@ -148,13 +152,64 @@ func TestCanonicalPlanIsTheOnlyExecutableSource(t *testing.T) {
 func TestAllHostsPreflightBeforeAnyUpload(t *testing.T) {
 	r, s, c, clients := fixture(t)
 	clients["10.0.0.21"].failure = "preflight"
-	code, e := r.Process(context.Background(), c, func(string, string, string, string) error { return nil })
-	if e == nil || code != "host_preflight_failed" || s.releases != 1 {
+	failed := 0
+	code, e := r.Process(context.Background(), c, func(kind, message, _, status string) error {
+		if kind == "host" && status == "failed" {
+			failed++
+			if !strings.Contains(message, "worker-02") || !strings.Contains(message, "SSH or preflight command failed") || strings.Contains(message, "private-fixture") {
+				t.Errorf("unexpected event: %q", message)
+			}
+		}
+		return nil
+	})
+	if e == nil || code != "host_preflight_failed" || s.releases != 1 || failed != 1 {
 		t.Fatal(code, e)
 	}
 	for _, h := range clients {
 		if h.uploads > 0 || len(h.calls) > 0 {
 			t.Fatal("host changed before complete preflight")
+		}
+	}
+}
+
+func TestCancellationDuringPreflightReleasesHostsWithoutUpload(t *testing.T) {
+	r, s, c, clients := fixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clients["10.0.0.21"].failure = "preflight_cancel"
+	clients["10.0.0.21"].cancel = cancel
+	code, err := r.Process(ctx, c, func(_, _, _, status string) error {
+		if status == "failed" {
+			t.Error("cancellation reported as host failure")
+		}
+		return nil
+	})
+	if code != "cancelled" || !errors.Is(err, jobs.ErrCancelled) || s.releases != 1 {
+		t.Fatal(code, err, s.releases)
+	}
+	for _, h := range clients {
+		if h.uploads > 0 || len(h.calls) > 0 {
+			t.Fatal("host changed during preflight")
+		}
+	}
+}
+
+func TestPreflightFailureEventMustBePersisted(t *testing.T) {
+	r, s, c, clients := fixture(t)
+	clients["10.0.0.21"].failure = "preflight"
+	storageErr := errors.New("event storage unavailable")
+	code, err := r.Process(context.Background(), c, func(_, _, _, status string) error {
+		if status == "failed" {
+			return storageErr
+		}
+		return nil
+	})
+	if code != "event_storage_failed" || !errors.Is(err, storageErr) || s.releases != 1 {
+		t.Fatal(code, err, s.releases)
+	}
+	for _, h := range clients {
+		if h.uploads > 0 || len(h.calls) > 0 {
+			t.Fatal("host changed after event storage failure")
 		}
 	}
 }
