@@ -64,7 +64,7 @@ func TestPreflightSSHResult(t *testing.T) {
 			defer func() { _ = listener.Close() }()
 			serverDone := make(chan error, 1)
 			go func() {
-				serverDone <- servePreflight(listener, serverKey, tc.stdout, tc.exit)
+				serverDone <- serveControlCommand(listener, serverKey, "sudo -n /bin/bash -s -- '10.0.0.1' '/var/lib/etcd'", "control/preflight.sh", tc.stdout, tc.exit)
 			}()
 			client := &Client{
 				Host:   Host{Address: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, User: "fixture"},
@@ -92,7 +92,7 @@ func TestPreflightSSHResult(t *testing.T) {
 	}
 }
 
-func servePreflight(listener net.Listener, key ssh.Signer, output string, exit uint32) error {
+func serveControlCommand(listener net.Listener, key ssh.Signer, command, filename, output string, exit uint32) error {
 	raw, err := listener.Accept()
 	if err != nil {
 		return err
@@ -123,7 +123,7 @@ func servePreflight(listener net.Listener, key ssh.Signer, output string, exit u
 	if err := ssh.Unmarshal(request.Payload, &payload); err != nil {
 		return err
 	}
-	if payload.Command != "sudo -n /bin/bash -s -- '10.0.0.1' '/var/lib/etcd'" {
+	if payload.Command != command {
 		return fmt.Errorf("unexpected SSH command: %q", payload.Command)
 	}
 	if err := request.Reply(true, nil); err != nil {
@@ -133,9 +133,9 @@ func servePreflight(listener net.Listener, key ssh.Signer, output string, exit u
 	if err != nil {
 		return err
 	}
-	expected, err := controls.ReadFile("control/preflight.sh")
+	expected, err := controls.ReadFile(filename)
 	if err != nil || string(script) != string(expected) {
-		return errors.New("preflight script was not transferred")
+		return errors.New("control script was not transferred")
 	}
 	if _, err := io.WriteString(channel, output); err != nil {
 		return err
