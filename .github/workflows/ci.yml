@@ -119,6 +119,8 @@ jobs:
           name: database-recovery-results
           path: tmp/database-recovery-reports
           retention-days: 7
+      - name: Verify executor host preflight in an isolated container
+        run: bash scripts/check-executor-preflight.sh
       - name: Test Helm installer checksum verification
         run: node --test scripts/helm-install.test.mjs
       - name: Install verified Helm

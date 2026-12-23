@@ -1,21 +1,64 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"net"
+	"net/netip"
 	"path"
 	"strings"
 )
 
+type preflightError string
+
+func (e preflightError) Error() string { return string(e) }
+
+// PreflightFailureReason exposes only controlled messages in persisted job events.
+func PreflightFailureReason(err error) string {
+	var reason preflightError
+	if errors.As(err, &reason) {
+		return reason.Error()
+	}
+	return "SSH or preflight command failed"
+}
+
+func parsePreflightResult(output []byte) error {
+	switch strings.TrimSpace(string(output)) {
+	case "verified":
+		return nil
+	case "privileges":
+		return preflightError("root privileges are required")
+	case "os":
+		return preflightError("Ubuntu or Debian is required")
+	case "systemd":
+		return preflightError("systemd is required")
+	case "commands":
+		return preflightError("required system utilities are missing")
+	case "ip":
+		return preflightError("declared IPv4 address is not present on the host")
+	case "existing_installation":
+		return preflightError("existing Kubernetes or Helmsman installation detected")
+	case "etcd_directory":
+		return preflightError("etcd data directory is unsafe or cannot be inspected")
+	case "etcd_data":
+		return preflightError("etcd data directory is not empty")
+	default:
+		return preflightError("unexpected preflight response")
+	}
+}
+
 func (c *Client) Preflight(ctx context.Context, ip, dataDir string) error {
-	if net.ParseIP(ip) == nil || (dataDir != "" && (path.Clean(dataDir) != dataDir || !strings.HasPrefix(dataDir, "/") || dataDir == "/" || strings.ContainsAny(dataDir, "\x00\r\n"))) {
-		return errors.New("invalid preflight target")
+	address, err := netip.ParseAddr(ip)
+	if err != nil || !address.Is4() || (dataDir != "" && (path.Clean(dataDir) != dataDir || !strings.HasPrefix(dataDir, "/") || dataDir == "/" || strings.ContainsAny(dataDir, "\x00\r\n"))) {
+		return preflightError("invalid preflight target")
 	}
-	script := "set -euo pipefail; test \"$EUID\" = 0; source /etc/os-release; case \"$ID\" in ubuntu|debian) ;; *) exit 1;; esac; test -d /run/systemd/system; for cmd in bash tar setsid ps ip stat realpath; do command -v \"$cmd\" >/dev/null; done; ip -o -4 addr show | awk '{print $4}' | cut -d/ -f1 | grep -Fx -- " + quote(ip) + " >/dev/null; test ! -e /var/lib/helmsman/topology.sha256; test ! -e /etc/kubernetes/admin.conf; test ! -e /etc/kubernetes/kubelet.conf; test ! -e /etc/kubernetes/manifests/etcd.yaml;"
-	if dataDir != "" {
-		script += " d=" + quote(dataDir) + "; test ! -L \"$d\"; if test -e \"$d\"; then test -d \"$d\"; test -z \"$(find \"$d\" -mindepth 1 -maxdepth 1 -print -quit)\"; fi;"
+	script, err := controls.ReadFile("control/preflight.sh")
+	if err != nil {
+		return preflightError("preflight script unavailable")
 	}
-	_, e := c.small(ctx, "sudo -n /bin/bash -c "+quote(script), nil, 1024)
-	return e
+	output, err := c.small(ctx, "sudo -n /bin/bash -s -- "+quote(ip)+" "+quote(dataDir), bytes.NewReader(script), 1024)
+	if err != nil {
+		return preflightError("SSH connection or non-interactive sudo failed")
+	}
+	return parsePreflightResult(output)
 }

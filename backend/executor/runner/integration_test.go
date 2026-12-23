@@ -11,12 +11,10 @@ import (
 )
 
 func TestPostgresWorkerPersistsActualTasksAndUnknownTermination(t *testing.T) {
-	for _, unknown := range []bool{false, true} {
-		name := "success"
-		if unknown {
-			name = "unknown"
-		}
+	for _, name := range []string{"success", "unknown", "preflight"} {
 		t.Run(name, func(t *testing.T) {
+			unknown := name == "unknown"
+			preflight := name == "preflight"
 			r, m, c, clients := fixture(t)
 			db := testutil.Database(t)
 			ctx := context.Background()
@@ -54,12 +52,20 @@ func TestPostgresWorkerPersistsActualTasksAndUnknownTermination(t *testing.T) {
 			if unknown {
 				clients["10.0.0.10"].failure = "lost"
 			}
+			if preflight {
+				clients["10.0.0.21"].failure = "preflight"
+			}
 			code, e := r.Process(ctx, c, func(kind, message, step, status string) error { return store.Emit(ctx, c, kind, message, step, status) })
 			status := "succeeded"
 			if unknown {
 				status = "interrupted"
 				if !errors.Is(e, jobs.ErrInterrupted) {
 					t.Fatal(e)
+				}
+			} else if preflight {
+				status = "failed"
+				if e == nil || code != "host_preflight_failed" {
+					t.Fatal(code, e)
 				}
 			} else if e != nil {
 				t.Fatal(e)
@@ -75,7 +81,32 @@ func TestPostgresWorkerPersistsActualTasksAndUnknownTermination(t *testing.T) {
 			if e != nil || len(tasks) != len(m.result.Bundle.Steps) {
 				t.Fatal(tasks, e)
 			}
-			if !unknown {
+			if preflight {
+				for _, task := range tasks {
+					if task.Status != "skipped" || task.StartedAt != nil || task.ExitCode != nil {
+						t.Fatal("preflight must not start tasks", task)
+					}
+				}
+				events, err := store.Events(ctx, created.ID, user, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				failedEvents := 0
+				for _, event := range events {
+					if strings.Contains(event.Message, "private-fixture") {
+						t.Fatal("untrusted preflight output persisted")
+					}
+					if event.Kind == "host" && event.Status == "failed" {
+						failedEvents++
+						if !strings.Contains(event.Message, "worker-02") || !strings.Contains(event.Message, "SSH or preflight command failed") {
+							t.Fatal(event)
+						}
+					}
+				}
+				if failedEvents != 1 {
+					t.Fatal("expected one failed host event", failedEvents)
+				}
+			} else if !unknown {
 				for _, task := range tasks {
 					if task.Status != "succeeded" || task.ExitCode == nil || *task.ExitCode != 0 {
 						t.Fatal(task)

@@ -210,8 +210,19 @@ func (r *Runner) Process(ctx context.Context, c *jobs.Claimed, emit func(string,
 	for _, h := range plan.Hosts {
 		preflight, cancel := context.WithTimeout(ctx, 90*time.Second)
 		e = clients[h.IP].Preflight(preflight, h.IP, dirs[h.NodeID])
+		preflightErr := preflight.Err()
 		cancel()
+		if ctx.Err() != nil {
+			return "cancelled", jobs.ErrCancelled
+		}
 		if e != nil {
+			reason := remote.PreflightFailureReason(e)
+			if errors.Is(preflightErr, context.DeadlineExceeded) {
+				reason = "host preflight timed out"
+			}
+			if emitErr := emit("host", "Host preflight failed: "+h.Name+" — "+reason, "", "failed"); emitErr != nil {
+				return "event_storage_failed", emitErr
+			}
 			return "host_preflight_failed", e
 		}
 		if e = emit("host", "Host identity, operating system and empty installation verified: "+h.Name, "", "verified"); e != nil {
